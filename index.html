@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/img/favicon-192.png">
+<link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
 <title>임구병 DBA 포트폴리오</title>
 <meta name="description" content="SQL Server, MySQL, MariaDB, Oracle을 운영해 온 DBA 임구병의 경력과 프로젝트">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -29,8 +32,7 @@ body { margin: 0; background: var(--bg); color: var(--ink);
 a { color: var(--accent); }
 a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
 
-.hero { padding: 56px 0 40px; display: grid; grid-template-columns: 112px 1fr; gap: 28px; align-items: center; }
-.hero img { width: 112px; height: 150px; object-fit: cover; border-radius: 6px; }
+.hero { padding: 56px 0 40px; }
 h1 { font-size: 2.6rem; line-height: 1.15; margin: 0 0 8px; font-weight: 700; letter-spacing: -0.02em; }
 .lede { margin: 0 0 14px; font-size: 1.15rem; color: var(--muted); max-width: 38em; }
 .contact { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0; padding: 0; list-style: none; font-size: .95rem; }
@@ -80,14 +82,9 @@ td.co { font-weight: 600; white-space: nowrap; vertical-align: middle; border-ri
 tr.grp td { border-top: 2px solid var(--line); }
 .nowrap { white-space: nowrap; }
 
-.cols table { table-layout: fixed; }
-.cols th:first-child { width: 11em; }
-.cols th:last-child { width: 14em; }
-.cols { display: grid; grid-template-columns: 1fr; gap: 40px; }
-h3.sub { font-size: 1.05rem; margin: 0 0 12px; }
 
 @media (max-width: 680px) {
-  .hero { grid-template-columns: 1fr; padding-top: 32px; }
+  .hero { padding-top: 32px; }
   h1 { font-size: 2.1rem; }
   .job { grid-template-columns: 1fr; gap: 6px; }
   .job ul { columns: 1; }
@@ -108,7 +105,6 @@ h3.sub { font-size: 1.05rem; margin: 0 0 12px; }
 </header>
 <div class="wrap">
 <div class="hero">
-  <img src="assets/img/profile.jpg" alt="임구병 프로필 사진">
   <div>
     <h1>임구병</h1>
     <p class="lede">SQL Server, MySQL, MariaDB, Oracle을 온프레미스와 AWS에서 운영해 온 DBA입니다. 경력 9년 7개월.</p>
@@ -178,14 +174,6 @@ h3.sub { font-size: 1.05rem; margin: 0 0 12px; }
   </table></div>
 </section>
 
-<section aria-labelledby="t-edu">
-  <h2 id="t-edu">학력, 교육, 자격증</h2>
-  <div class="cols">
-    <div><h3 class="sub">학력</h3><div class="tbl"><table><thead><tr><th>기간</th><th>학교 및 전공</th><th>구분</th></tr></thead><tbody><tr><td class="nowrap">2005.03 ~ 2008.02</td><td>거창대성고등학교</td><td>졸업</td></tr><tr><td class="nowrap">2008.03 ~ 2015.08</td><td>건국대학교 인터넷미디어공학 (학점 3.06 / 4.5)</td><td>학사 졸업</td></tr></tbody></table></div></div>
-    <div><h3 class="sub">교육 / 연수 / 인턴</h3><div class="tbl"><table><thead><tr><th>기간</th><th>과정</th><th>기관</th></tr></thead><tbody><tr><td class="nowrap">2013.07 ~ 2013.08</td><td>건국대학교 국제 인턴십 프로그램 (6주)</td><td>Australia EOS</td></tr><tr><td class="nowrap">2017.02</td><td>데이터베이스 관리 고급 - 서버 및 SQL 튜닝 (15시간)</td><td>한국소프트웨어기술진흥협회</td></tr><tr><td class="nowrap">2017.02 ~ 2017.03</td><td>다우키움그룹 인턴십 프로그램 (6주)</td><td>다우기술</td></tr><tr><td class="nowrap">2019.03</td><td>태블로 초급/중급 교육 (18시간)</td><td>BI C&amp;S</td></tr><tr><td class="nowrap">2020.11</td><td>실무 적용 SQL 성능 튜닝 (15시간)</td><td>KTDS</td></tr><tr><td class="nowrap">2021.05</td><td>Oracle 성능 튜닝 (50시간)</td><td>데이터와 사람들</td></tr><tr><td class="nowrap">2023.02</td><td>SQL Server 성능 튜닝 (8시간)</td><td>씨퀄로</td></tr><tr><td class="nowrap">2024.08 ~ 2024.09</td><td>MySQL 제대로 배우기</td><td>인프런 (시니어코딩)</td></tr></tbody></table></div></div>
-    <div><h3 class="sub">자격증</h3><div class="tbl"><table><thead><tr><th>취득일</th><th>자격증</th><th>발행처</th></tr></thead><tbody><tr><td class="nowrap">2013.10</td><td>1종 보통 운전면허</td><td>서울지방경찰청</td></tr><tr><td class="nowrap">2016.06</td><td>정보처리기사</td><td>한국산업인력공단</td></tr><tr><td class="nowrap">2019.07</td><td>SQLD (SQL 개발자)</td><td>한국데이터산업진흥원</td></tr></tbody></table></div></div>
-  </div>
-</section>
 
 </div>
 <footer class="site-footer">
