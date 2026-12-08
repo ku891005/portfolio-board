@@ -1,0 +1,119 @@
+/* =========================================================
+   공통 스타일 — 포트폴리오, 블로그 목록, 블로그 글이 함께 사용
+   ========================================================= */
+:root {
+  --bg: #F5F7FA; --surface: #FFFFFF; --ink: #17233A; --muted: #5B6778;
+  --line: #D8DFE8; --accent: #2F5D8C; --note: #EDF2F8;
+  --ms: #B4442C; --my: #1F6F8B; --or: #7A4FA0;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #10161F; --surface: #18202C; --ink: #E4EAF2; --muted: #9AA6B6;
+    --line: #2B3646; --accent: #8DB3DC; --note: #1D2735;
+    --ms: #E58A72; --my: #6FC0DA; --or: #B898DA; color-scheme: dark; }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font-family: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  font-size: 16px; line-height: 1.65; word-break: keep-all; }
+.wrap { max-width: 980px; margin: 0 auto; padding: 0 24px; }
+a { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .86em;
+  background: var(--note); padding: 1px 5px; border-radius: 4px; }
+
+/* ---------- 상단 메뉴 ---------- */
+.site-header { position: sticky; top: 0; z-index: 10; background: var(--bg);
+  border-bottom: 1px solid var(--line); }
+.site-header .wrap { display: flex; align-items: center; justify-content: space-between; height: 56px; }
+.brand { font-weight: 700; color: var(--ink); text-decoration: none; letter-spacing: -0.01em; }
+.brand small { font-weight: 500; color: var(--muted); margin-left: 6px; font-size: .85rem; }
+.site-nav { display: flex; gap: 4px; }
+.site-nav a { color: var(--muted); text-decoration: none; padding: 6px 12px; border-radius: 6px; font-size: .95rem; }
+.site-nav a:hover { color: var(--ink); background: var(--surface); }
+.site-nav a[aria-current="page"] { color: var(--ink); font-weight: 600; }
+
+/* ---------- 하단 ---------- */
+.site-footer { border-top: 1px solid var(--line); margin-top: 24px; padding: 28px 0 56px;
+  color: var(--muted); font-size: .85rem; }
+.site-footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+
+/* ---------- 글 카드 (포트폴리오 '최근 글', 블로그 목록) ---------- */
+.post-cards { display: grid; gap: 14px; }
+.post-card { display: block; background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  padding: 18px 20px; color: inherit; text-decoration: none; }
+.post-card:hover { border-color: var(--accent); }
+.post-card:hover h3 { color: var(--accent); }
+.post-card h3 { margin: 4px 0 6px; font-size: 1.12rem; }
+.post-card p { margin: 0; color: var(--muted); font-size: .93rem; }
+.post-meta { font-size: .82rem; color: var(--muted); }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding: 0; list-style: none; }
+.tags li { font-size: .75rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; }
+.more { margin: 14px 0 0; font-size: .93rem; }
+
+/* ---------- 블로그 목록 ---------- */
+.page-head { padding: 56px 0 28px; }
+.page-head h1 { font-size: 2.2rem; line-height: 1.2; margin: 0 0 8px; letter-spacing: -0.02em; }
+.page-head p { margin: 0; color: var(--muted); }
+.blog-list { padding-bottom: 40px; }
+
+/* ---------- 블로그 글 ---------- */
+.post { padding-bottom: 32px; }
+.post-header { padding: 48px 0 24px; border-bottom: 1px solid var(--line); }
+.post-header .tags { margin: 0 0 14px; }
+.post-header h1 { font-size: 2.1rem; line-height: 1.25; margin: 0 0 10px; letter-spacing: -0.02em; }
+.post-header .lead { color: var(--muted); margin: 0 0 14px; font-size: 1.05rem; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; }
+.chip { font-size: .8rem; font-weight: 600; padding: 3px 10px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface); }
+.chip.ms { color: var(--ms); } .chip.my { color: var(--my); } .chip.or { color: var(--or); }
+
+.post-toc { background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  padding: 16px 20px; margin: 28px 0 8px; }
+.post-toc b { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 6px; }
+.post-toc ol { margin: 0; padding-left: 1.3em; columns: 2; column-gap: 32px; font-size: .93rem; }
+.post-toc li { break-inside: avoid; margin: 2px 0; }
+.post-toc a { color: var(--ink); text-decoration: none; }
+.post-toc a:hover { color: var(--accent); text-decoration: underline; }
+
+.post section { padding: 32px 0 4px; border-top: 1px solid var(--line); margin-top: 28px; scroll-margin-top: 70px; }
+.post section:first-of-type { border-top: 0; margin-top: 0; }
+.post h2 { font-size: 1.4rem; margin: 0 0 8px; letter-spacing: -0.01em; }
+.post h2 small { font-size: .85rem; color: var(--muted); font-weight: 500; margin-left: 8px; }
+.post h3 { font-size: 1.05rem; margin: 26px 0 8px; }
+.post p.lead { color: var(--muted); margin: 0 0 14px; }
+
+.post .tbl { overflow-x: auto; margin: 10px 0 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.post table { width: 100%; border-collapse: collapse; font-size: .9rem; min-width: 760px; }
+.post th, .post td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.post tr:last-child td { border-bottom: 0; }
+.post thead th { font-size: .85rem; border-bottom: 2px solid var(--line); }
+.post th.ms { color: var(--ms); } .post th.my { color: var(--my); } .post th.or { color: var(--or); }
+.post td:first-child, .post th:first-child { width: 15%; font-weight: 600; color: var(--muted); }
+
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 12px 0; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; border-top: 3px solid var(--line); }
+.card.ms { border-top-color: var(--ms); } .card.my { border-top-color: var(--my); } .card.or { border-top-color: var(--or); }
+.card h4 { margin: 0 0 6px; font-size: .95rem; }
+.card.ms h4 { color: var(--ms); } .card.my h4 { color: var(--my); } .card.or h4 { color: var(--or); }
+.card ul { margin: 0; padding-left: 1.1em; font-size: .9rem; }
+
+.note { background: var(--note); border-left: 3px solid var(--accent); padding: 12px 16px;
+  border-radius: 0 8px 8px 0; margin: 14px 0; font-size: .93rem; }
+.note b { color: var(--accent); }
+.flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 4px; font-size: .85rem; }
+.flow span { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 3px 9px; }
+.flow i { color: var(--muted); font-style: normal; }
+.post-disclaimer { color: var(--muted); font-size: .88rem; margin: 32px 0 0; }
+.post-nav { display: flex; justify-content: space-between; gap: 12px; margin: 28px 0 0; padding-top: 20px;
+  border-top: 1px solid var(--line); font-size: .95rem; }
+
+@media (max-width: 760px) {
+  .site-header .wrap { height: 52px; }
+  .brand small { display: none; }
+  .page-head h1, .post-header h1 { font-size: 1.7rem; }
+  .post-toc ol { columns: 1; }
+  .cards { grid-template-columns: 1fr; }
+}
