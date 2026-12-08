@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aurora MySQL에서 Replication Latency란? | 임구병 블로그</title>
+<meta name="description" content="스토리지를 공유하는 Aurora MySQL에서 Replica Lag가 무엇을 의미하는지, 6개 중 4개 쿼럼 구조와 리더 인스턴스의 캐시 동작을 중심으로 정리합니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/site.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="../">임구병<small>DBA</small></a>
+    <nav class="site-nav" aria-label="주 메뉴">
+      <a href="../">포트폴리오</a>
+      <a href="./" aria-current="page">블로그</a>
+      <a href="https://ku891005.github.io/aws-price-board/">AWS 비용 추출</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+<article class="post">
+  <header class="post-header">
+    <ul class="tags"><li>Aurora MySQL</li><li>AWS</li><li>Replication</li><li>스토리지 구조</li></ul>
+    <h1>Aurora MySQL에서 Replication Latency란?</h1>
+    <p class="lead">리더와 라이터가 같은 스토리지를 쓰는데 왜 복제 지연이 생길까요? Aurora의 분산 스토리지 구조부터 시작해, Aurora에서 말하는 Replica Lag가 실제로 무엇을 뜻하는지 정리합니다.</p>
+    <span class="post-meta"><time datetime="2026-10-12">2026.10.12</time></span>
+  </header>
+
+  <nav class="post-toc" aria-label="목차"><b>목차</b><ol>
+    <li><a href="#a1">들어가며</a></li>
+    <li><a href="#a2">컴퓨팅과 스토리지의 분리</a></li>
+    <li><a href="#a3">6개 중 4개: 쿼럼 쓰기</a></li>
+    <li><a href="#a4">Aurora에서 커밋의 의미</a></li>
+    <li><a href="#a5">리더 인스턴스는 어떻게 최신 상태를 유지할까</a></li>
+    <li><a href="#a6">그래서 Replica Lag란</a></li>
+    <li><a href="#a7">지연이 커지는 원인</a></li>
+    <li><a href="#a8">모니터링과 운영 포인트</a></li>
+    <li><a href="#a9">정리</a></li>
+  </ol></nav>
+
+<section id="a1">
+  <h2>1. 들어가며</h2>
+  <p>일반 MySQL에서 복제 지연(Replication Lag)은 이해하기 쉽습니다. 소스 서버의 변경 내용을 Binary Log로 받아서, 복제본이 <b>자기 스토리지에 다시 실행</b>하는 데 걸리는 시간입니다. 복제본은 데이터를 따로 갖고 있으니, 따라잡는 데 시간이 걸리는 건 자연스럽습니다.</p>
+  <p>그런데 Aurora MySQL의 리더(Reader) 인스턴스는 라이터(Writer)와 <b>같은 스토리지 볼륨</b>을 공유합니다. 데이터를 복사해 오지 않는데도 CloudWatch에는 <code>AuroraReplicaLag</code>라는 지표가 있습니다. 공유하는 데이터인데 무엇이 지연된다는 걸까요? 이 질문에 답하려면 Aurora 스토리지가 어떻게 동작하는지부터 봐야 합니다.</p>
+</section>
+
+<section id="a2">
+  <h2>2. 컴퓨팅과 스토리지의 분리</h2>
+  <p>Aurora는 데이터베이스 엔진(컴퓨팅)과 스토리지를 분리한 구조입니다. 스토리지는 인스턴스에 붙은 디스크가 아니라, <b>여러 노드로 이루어진 별도의 분산 시스템</b>으로 보는 게 맞습니다.</p>
+  <ul>
+    <li>하나의 클러스터 볼륨은 3개의 가용 영역(AZ)에 걸쳐, 영역마다 2개씩 <b>총 6개의 복사본</b>으로 저장됩니다.</li>
+    <li>볼륨은 작은 단위(보호 그룹)로 나뉘어 여러 스토리지 노드에 흩어져 있어, 장애가 나도 해당 조각만 빠르게 복구합니다.</li>
+    <li>라이터는 데이터 페이지를 스토리지에 쓰지 않습니다. <b>Redo 로그 레코드만</b> 스토리지로 보내고, 스토리지 노드가 그 로그를 적용해 페이지를 만들어 냅니다. 흔히 "로그가 곧 데이터베이스(The log is the database)"라고 표현하는 구조입니다.</li>
+  </ul>
+
+  <div class="arch" role="img" aria-label="라이터와 리더가 3개 가용 영역에 걸친 6개 스토리지 복사본을 공유하는 구조">
+    <div class="arch-row">
+      <div class="arch-node writer">Writer<small>Redo 로그만 전송</small></div>
+      <div class="arch-node">Reader 1<small>캐시만 갱신</small></div>
+      <div class="arch-node">Reader 2<small>캐시만 갱신</small></div>
+    </div>
+    <div class="arch-arrow">↓ 같은 클러스터 볼륨을 공유 ↓</div>
+    <div class="arch-azs">
+      <div class="arch-az"><b>AZ-a</b><span class="seg">복사본 1</span><span class="seg">복사본 2</span></div>
+      <div class="arch-az"><b>AZ-b</b><span class="seg">복사본 3</span><span class="seg">복사본 4</span></div>
+      <div class="arch-az"><b>AZ-c</b><span class="seg">복사본 5</span><span class="seg">복사본 6</span></div>
+    </div>
+    <p class="arch-cap">쓰기는 6개 중 4개, 읽기는 6개 중 3개가 응답하면 성립</p>
+  </div>
+
+  <div class="note"><b>핵심</b> — Aurora에서 데이터의 원본은 인스턴스가 아니라 공유 스토리지입니다. 라이터와 리더는 같은 데이터를 바라보는 "컴퓨팅 노드"일 뿐입니다.</div>
+</section>
+
+<section id="a3">
+  <h2>3. 6개 중 4개: 쿼럼 쓰기</h2>
+  <p>라이터가 Redo 로그를 6개 복사본에 보내면, <b>그중 4개가 저장 완료(ACK)를 응답했을 때</b> 쓰기가 성공한 것으로 봅니다. 모두 응답을 기다리지 않기 때문에 느린 노드 하나가 전체 성능을 끌어내리지 않습니다. 이런 방식을 쿼럼(Quorum)이라고 합니다.</p>
+
+  <h3>왜 하필 4개일까</h3>
+  <p>분산 시스템에서 쿼럼은 두 가지 조건을 만족해야 데이터가 엇갈리지 않습니다.</p>
+  <ul>
+    <li><b>읽기 쿼럼 + 쓰기 쿼럼 &gt; 전체 복사본 수</b> → 읽을 때 반드시 최신 쓰기를 가진 노드가 하나 이상 포함됩니다. (3 + 4 = 7 &gt; 6)</li>
+    <li><b>쓰기 쿼럼 &gt; 전체의 절반</b> → 서로 다른 두 쓰기가 동시에 "성공"으로 인정되는 일이 없습니다. (4 &gt; 3)</li>
+  </ul>
+  <p>그리고 Aurora는 여기에 "가용 영역 하나가 통째로 사라져도 버틴다"는 목표를 더했습니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>장애 상황</th><th>남은 복사본</th><th>쓰기 (4개 필요)</th><th>읽기 (3개 필요)</th></tr></thead>
+    <tbody>
+      <tr><td>노드 1개 장애</td><td>5개</td><td>가능</td><td>가능</td></tr>
+      <tr><td>AZ 1개 장애</td><td>4개</td><td>가능</td><td>가능</td></tr>
+      <tr><td>AZ 1개 + 노드 1개 장애</td><td>3개</td><td>불가</td><td>가능 → 데이터 손실 없이 복구 가능</td></tr>
+    </tbody>
+  </table></div>
+  <p>복사본을 3개(AZ당 1개)만 두면 AZ 하나가 장애일 때 추가로 노드 하나만 문제가 생겨도 데이터를 잃을 수 있습니다. 그래서 AZ당 2개씩 6개를 두고, 쓰기는 4개, 읽기는 3개로 정한 것입니다.</p>
+  <div class="note"><b>참고</b> — 평상시 읽기에서는 매번 3개 노드에 물어보지 않습니다. 라이터가 어느 노드가 최신인지 알고 있어서 그중 한 곳에서 바로 읽습니다. 읽기 쿼럼은 장애 복구 상황에서 쓰입니다.</div>
+</section>
+
+<section id="a4">
+  <h2>4. Aurora에서 커밋의 의미</h2>
+  <p>일반 MySQL에서 커밋은 Redo 로그(와 Binary Log)를 로컬 디스크에 기록한 시점입니다. 변경된 데이터 페이지는 메모리에 더티 페이지로 남아 있다가 나중에 체크포인트로 디스크에 쓰입니다.</p>
+  <p>Aurora에서는 커밋이 <b>해당 트랜잭션의 Redo 로그가 6개 중 4개의 스토리지 노드에 저장된 시점</b>입니다. 그리고 라이터는 더티 페이지를 스토리지에 내려 쓰지 않습니다. 페이지를 만드는 일은 스토리지 노드가 로그를 적용하며 맡습니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>구분</th><th>일반 MySQL (InnoDB)</th><th>Aurora MySQL</th></tr></thead>
+    <tbody>
+      <tr><td>커밋 시점</td><td>로컬 디스크에 Redo 로그 기록</td><td>6개 중 4개 스토리지 노드가 Redo 로그 저장 응답</td></tr>
+      <tr><td>데이터 페이지 기록</td><td>인스턴스가 체크포인트로 더티 페이지를 디스크에 씀</td><td>인스턴스는 페이지를 쓰지 않음. 스토리지 노드가 로그로 페이지를 만듦</td></tr>
+      <tr><td>복제본 데이터</td><td>복제본마다 별도 스토리지</td><td>모든 인스턴스가 하나의 볼륨을 공유</td></tr>
+    </tbody>
+  </table></div>
+  <p>즉 Aurora에서 데이터는 스토리지에 "동기화"되는 것이 아니라, 커밋 시점에 이미 공유 스토리지에 <b>동시에 쓰여 있는</b> 상태입니다.</p>
+</section>
+
+<section id="a5">
+  <h2>5. 리더 인스턴스는 어떻게 최신 상태를 유지할까</h2>
+  <p>데이터가 이미 공유 스토리지에 있다면 리더는 할 일이 없을 것 같지만, 리더에도 <b>버퍼 풀(메모리 캐시)</b>이 있습니다. 문제는 여기서 생깁니다. 리더가 예전에 읽어서 캐시에 올려 둔 페이지는, 라이터가 그 페이지를 바꿔도 저절로 바뀌지 않습니다.</p>
+  <p>그래서 라이터는 스토리지에 Redo 로그를 보내면서 <b>같은 로그 스트림을 리더들에게도 비동기로</b> 보냅니다. 리더는 이 로그를 받아 이렇게 처리합니다.</p>
+  <ul>
+    <li><b>캐시에 있는 페이지</b>에 해당하는 로그 → 캐시의 페이지에 적용해 최신 상태로 맞춤</li>
+    <li><b>캐시에 없는 페이지</b>에 해당하는 로그 → 버림. 나중에 필요하면 스토리지에서 최신 페이지를 읽어 오면 되기 때문</li>
+  </ul>
+  <div class="flow" aria-label="리더 캐시 갱신 흐름"><span>Writer 커밋</span><i>→</i><span>Redo 로그를 스토리지(4/6)와 리더에 전송</span><i>→</i><span>리더가 캐시 페이지에 로그 적용</span><i>→</i><span>리더 조회에 반영</span></div>
+  <p>리더는 데이터를 복사하지도, SQL을 다시 실행하지도 않습니다. 오직 <b>자기 메모리에 올라와 있는 페이지를 최신으로 맞추는 일</b>만 합니다.</p>
+</section>
+
+<section id="a6">
+  <h2>6. 그래서 Replica Lag란</h2>
+  <p>Aurora에서 Replica Lag는 "데이터를 복제본에 옮기는 데 걸린 시간"이 아닙니다. <b>라이터에서 일어난 변경이 리더의 메모리(버퍼 풀)에 반영되기까지 걸리는 시간</b>, 다시 말해 리더의 캐시가 공유 스토리지의 최신 상태보다 뒤처져 있는 시간입니다. AWS 문서도 Aurora PostgreSQL 기준으로 이 지표를 "리더의 페이지 캐시가 라이터에 비해 뒤처진 정도"로 설명합니다.</p>
+  <div class="note"><b>용어 주의</b> — 이 상태를 "더티 버퍼"라고 부르기 쉽지만, 더티 페이지는 보통 "메모리에서 바뀌었는데 아직 디스크에 쓰지 않은 페이지"를 뜻합니다. 리더의 경우는 반대로, 스토리지에는 최신 데이터가 있는데 <b>메모리의 페이지가 아직 예전 상태(stale)</b>인 것입니다.</div>
+  <p>정상적인 환경에서 이 지연은 보통 수~수십 밀리초 수준으로 매우 짧습니다. 일반 MySQL 복제처럼 몇 초, 몇 분씩 밀리는 일은 드물고, 지연이 커졌다면 대부분 리더가 로그를 적용할 여유가 없다는 신호입니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>구분</th><th>MySQL Binary Log 복제</th><th>Aurora Replica</th></tr></thead>
+    <tbody>
+      <tr><td>복제본 데이터</td><td>복제본이 별도 스토리지에 데이터를 따로 보관</td><td>라이터와 같은 스토리지 볼륨 공유</td></tr>
+      <tr><td>전달하는 것</td><td>Binary Log (논리적 변경)</td><td>Redo 로그 (물리적 페이지 변경)</td></tr>
+      <tr><td>복제본이 하는 일</td><td>변경을 다시 실행해 자기 데이터에 반영</td><td>캐시에 있는 페이지에만 로그 적용</td></tr>
+      <tr><td>지연의 의미</td><td>데이터 반영 지연 (<code>Seconds_Behind_Source</code>)</td><td>리더 메모리 캐시의 갱신 지연 (<code>AuroraReplicaLag</code>)</td></tr>
+      <tr><td>일반적인 수준</td><td>부하에 따라 초~분 단위까지</td><td>보통 수~수십 밀리초</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="a7">
+  <h2>7. 지연이 커지는 원인</h2>
+  <p>리더는 받은 로그를 적용하는 일과 사용자 쿼리를 처리하는 일을 <b>같은 CPU와 메모리로</b> 합니다. 그래서 Replica Lag가 커지는 원인은 대부분 리더 쪽 자원 부족입니다.</p>
+  <ul>
+    <li><b>리더 CPU 포화</b> — 무거운 조회가 몰려 CPU가 바쁘면 로그 적용이 밀립니다. 가장 흔한 원인입니다.</li>
+    <li><b>리더가 라이터보다 작은 사양</b> — 라이터에서 나오는 변경량을 작은 리더가 따라가지 못합니다.</li>
+    <li><b>라이터의 쓰기 급증</b> — 대량 배치, 대규모 UPDATE·DELETE처럼 짧은 시간에 Redo가 많이 생기면 리더가 처리할 양이 늘어납니다.</li>
+    <li><b>리더의 큰 버퍼 풀에 자주 바뀌는 페이지가 많을 때</b> — 캐시에 올라와 있는 페이지일수록 로그를 적용해야 하므로 할 일이 많아집니다.</li>
+  </ul>
+  <p>지연이 일정 수준 이상으로 계속 커지면 리더가 데이터 일관성을 지키기 위해 <b>스스로 재시작</b>될 수 있습니다. 재시작 후에는 캐시가 비어 있어서 한동안 조회 성능이 떨어집니다.</p>
+  <div class="note"><b>함께 볼 것</b> — 리더에서 오래 열려 있는 트랜잭션은 지연과는 별개로 라이터에 영향을 줍니다. 스토리지와 Undo를 공유하기 때문에, 라이터는 리더가 아직 보고 있는 가장 오래된 시점보다 앞의 Undo를 정리(Purge)하지 못합니다. 그 결과 History List Length가 늘어나 라이터 성능까지 떨어질 수 있습니다.</div>
+</section>
+
+<section id="a8">
+  <h2>8. 모니터링과 운영 포인트</h2>
+  <h3>어디서 확인할까</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>항목</th><th>설명</th></tr></thead>
+    <tbody>
+      <tr><td><code>AuroraReplicaLag</code></td><td>CloudWatch 지표. 리더 인스턴스마다 밀리초 단위로 기록</td></tr>
+      <tr><td><code>AuroraReplicaLagMaximum</code> / <code>Minimum</code></td><td>클러스터 전체 리더 중 가장 큰·작은 지연</td></tr>
+      <tr><td><code>information_schema.replica_host_status</code></td><td>각 인스턴스의 역할과 <code>REPLICA_LAG_IN_MILLISECONDS</code>를 거의 실시간으로 확인. 리더가 많이 밀려 있으면 리더에서 조회한 값이 오래된 정보일 수 있어 라이터에서 조회하는 게 좋음</td></tr>
+      <tr><td><code>AuroraBinlogReplicaLag</code></td><td>Aurora 클러스터 사이를 Binary Log로 복제할 때의 지연. 클러스터 내부 리더 지연과는 다른 지표</td></tr>
+    </tbody>
+  </table></div>
+<pre style="overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;font-size:.85rem;line-height:1.55"><code style="background:none;padding:0">SELECT server_id,
+       IF(session_id = 'MASTER_SESSION_ID', 'writer', 'reader') AS role,
+       replica_lag_in_milliseconds
+FROM information_schema.replica_host_status;</code></pre>
+
+  <h3>운영할 때 기억할 것</h3>
+  <ul>
+    <li><b>방금 쓴 데이터를 바로 읽어야 하는 로직은 라이터(클러스터 엔드포인트)에서 읽기</b> — 리더는 짧더라도 항상 지연이 있는 "결과적 일관성" 구조입니다.</li>
+    <li><b>리더 사양은 라이터와 같거나 비슷하게</b> — 장애 조치 때 리더가 라이터로 승격된다는 점에서도 중요합니다.</li>
+    <li><b>리더 CPU를 함께 모니터링</b> — Replica Lag가 튀는 시점과 리더 CPU 사용률을 겹쳐 보면 원인을 빠르게 찾을 수 있습니다.</li>
+    <li><b>대량 변경은 나눠서 실행</b> — 한 번에 큰 변경을 일으키면 모든 리더가 동시에 밀릴 수 있습니다.</li>
+    <li><b>리더의 긴 트랜잭션 관리</b> — 지연과 별개로 라이터의 Purge를 막으므로 장시간 쿼리를 감시합니다.</li>
+  </ul>
+</section>
+
+<section id="a9">
+  <h2>9. 정리</h2>
+  <ul>
+    <li>Aurora의 스토리지는 3개 AZ에 걸친 6개 복사본으로 이루어진 별도의 분산 시스템이고, 라이터는 Redo 로그만 보냅니다.</li>
+    <li>6개 중 4개가 응답하면 쓰기가 성공합니다. AZ 하나가 사라져도 쓰기를, AZ 하나와 노드 하나가 사라져도 읽기를 유지하기 위한 숫자입니다.</li>
+    <li>데이터는 커밋 시점에 이미 공유 스토리지에 있으므로, 리더로 데이터를 "복제"하는 과정은 없습니다.</li>
+    <li>Aurora의 Replica Lag는 <b>리더의 메모리 캐시가 최신 변경을 반영하기까지의 시간</b>이고, 커지는 원인은 대부분 리더의 CPU·사양 부족이나 라이터의 쓰기 급증입니다.</li>
+  </ul>
+</section>
+
+  <p class="post-disclaimer">개념 이해를 위한 정리입니다. 세부 동작은 Aurora 엔진 버전에 따라 다를 수 있으니, 운영에 적용할 때는 AWS 공식 문서로 확인하세요.</p>
+  <nav class="post-nav" aria-label="글 이동"><a href="./">← 블로그 목록</a><a href="../">포트폴리오 →</a></nav>
+</article>
+</main>
+<footer class="site-footer">
+  <div class="wrap"><span>© 임구병 · <a href="mailto:limsome89@naver.com">limsome89@naver.com</a></span><span>2026년 12월 업데이트</span></div>
+</footer>
+</body>
+</html>

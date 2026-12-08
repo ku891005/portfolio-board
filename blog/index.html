@@ -27,12 +27,18 @@
     <p>데이터베이스를 운영하며 공부하고 정리한 글을 모아 둡니다.</p>
   </div>
   <div class="blog-list post-cards">
-    <!-- 새 글은 이 목록 맨 위에 카드 하나를 추가하세요 -->
+    <!-- 새 글은 날짜 순서(최신이 위)에 맞춰 카드를 추가하세요 -->
     <a class="post-card" href="db-internals-comparison.html">
-      <span class="post-meta"><time datetime="2026-12-08">2026.12.08</time> · 읽는 데 약 15분</span>
+      <span class="post-meta"><time datetime="2026-12-08">2026.12.08</time></span>
       <h3>SQL Server · MySQL · Oracle 내부 구조 비교</h3>
       <p>메모리, 스토리지, 로그, 동시성, 실행 계획, 고가용성까지 세 DBMS가 같은 문제를 어떤 구조로 풀었는지 비교합니다.</p>
       <ul class="tags"><li>SQL Server</li><li>MySQL</li><li>Oracle</li><li>내부 구조</li></ul>
+    </a>
+    <a class="post-card" href="aurora-mysql-replica-lag.html">
+      <span class="post-meta"><time datetime="2026-10-12">2026.10.12</time></span>
+      <h3>Aurora MySQL에서 Replication Latency란?</h3>
+      <p>스토리지를 공유하는 Aurora에서 Replica Lag가 무엇을 뜻하는지, 6개 중 4개 쿼럼 구조와 리더 인스턴스의 캐시 동작을 중심으로 정리합니다.</p>
+      <ul class="tags"><li>Aurora MySQL</li><li>AWS</li><li>Replication</li><li>스토리지 구조</li></ul>
     </a>
   </div>
 </main>

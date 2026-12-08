@@ -117,3 +117,16 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
   .post-toc ol { columns: 1; }
   .cards { grid-template-columns: 1fr; }
 }
+
+/* ---------- 구조 다이어그램 (블로그 글) ---------- */
+.arch { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin: 14px 0 6px; }
+.arch-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.arch-node { border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; font-size: .88rem; text-align: center; background: var(--bg); }
+.arch-node.writer { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.arch-node small { display: block; color: var(--muted); font-size: .75rem; font-weight: 400; }
+.arch-arrow { text-align: center; color: var(--muted); font-size: .82rem; margin: 8px 0; }
+.arch-azs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.arch-az { border: 1px dashed var(--line); border-radius: 8px; padding: 10px; text-align: center; }
+.arch-az b { display: block; font-size: .8rem; color: var(--muted); margin-bottom: 6px; }
+.arch-az .seg { display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; margin: 2px; font-size: .8rem; background: var(--bg); }
+.arch-cap { text-align: center; color: var(--muted); font-size: .8rem; margin-top: 10px; }
