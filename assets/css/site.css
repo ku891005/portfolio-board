@@ -172,6 +172,8 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 .post section.scn.pg { border-top-color: var(--accent); }
 .post section.scn:first-of-type { border-top: 3px solid var(--my); margin-top: 18px; }
 .post section.scn.pg:first-of-type { border-top-color: var(--accent); }
+.post section.scn.ms, .post section.scn.ms:first-of-type { border-top-color: var(--ms); }
+.post .scn.ms .sid { color: var(--ms); }
 .post .scn h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 4px; font-size: 1.15rem; }
 .post .scn .sid { color: var(--my); font-weight: 700; }
 .post .scn.pg .sid { color: var(--accent); }
@@ -206,3 +208,10 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
   .post .scn table.met td { border-bottom: 0; width: auto !important; }
   .post .scn table.met td:nth-child(3) { grid-column: 2; padding-top: 0; color: var(--muted); }
 }
+
+/* ---------- 권고 등급 배지·옵션 표 (블로그 글) ---------- */
+.grade { display: inline-block; font-size: .72rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+.grade.base { color: var(--lvl-base); } .grade.plus { color: var(--lvl-plus); } .grade.new { color: var(--lvl-new); } .grade.no { color: var(--muted); }
+.post .legend-line { font-size: .85rem; color: var(--muted); margin: 10px 0 0; line-height: 2; }
+.post table.opt td:first-child { width: 24%; color: var(--ink); }
+.post table.opt td:nth-child(2) { width: 90px; }
