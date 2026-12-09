@@ -32,16 +32,29 @@
   <div class="blog-list post-cards">
     <!-- 새 글은 날짜 순서(최신이 위)에 맞춰 카드를 추가하세요 -->
     <a class="post-card" href="db-internals-comparison.html">
-      <span class="post-meta"><time datetime="2026-12-08">2026.12.08</time></span>
       <h3>SQL Server · MySQL · Oracle 내부 구조 비교</h3>
       <p>메모리, 스토리지, 로그, 동시성, 실행 계획, 고가용성까지 세 DBMS가 같은 문제를 어떤 구조로 풀었는지 비교합니다.</p>
       <ul class="tags"><li>SQL Server</li><li>MySQL</li><li>Oracle</li><li>내부 구조</li></ul>
     </a>
+    <a class="post-card" href="rds-mysql-amp-grafana.html">
+      <h3>AMP와 Grafana로 performance_schema 수집하기</h3>
+      <p>RDS for MySQL의 performance_schema 지표를 mysqld_exporter와 AMP로 수집하고, Grafana에서 CloudWatch 지표와 함께 보는 구성을 정리합니다.</p>
+      <ul class="tags"><li>RDS for MySQL</li><li>AMP</li><li>Grafana</li><li>performance_schema</li></ul>
+    </a>
     <a class="post-card" href="aurora-mysql-replica-lag.html">
-      <span class="post-meta"><time datetime="2026-10-12">2026.10.12</time></span>
       <h3>Aurora MySQL에서 Replication Latency란?</h3>
       <p>스토리지를 공유하는 Aurora에서 Replica Lag가 무엇을 뜻하는지, 6개 중 4개 쿼럼 구조와 리더 인스턴스의 캐시 동작을 중심으로 정리합니다.</p>
       <ul class="tags"><li>Aurora MySQL</li><li>AWS</li><li>Replication</li><li>스토리지 구조</li></ul>
+    </a>
+    <a class="post-card" href="mysql-incident-scenarios.html">
+      <h3>MySQL 장애 상황과 조치</h3>
+      <p>풀스캔 CPU 급증, 연결 수 포화, 복제 지연, 행 잠금 블로킹, MDL 대기열 등 MySQL 장애 시나리오 14개를 상황, 지표, 조치, 주의점 순서로 정리합니다.</p>
+      <ul class="tags"><li>MySQL</li><li>장애 대응</li><li>모니터링</li></ul>
+    </a>
+    <a class="post-card" href="pgsql-incident-scenarios.html">
+      <h3>PostgreSQL 장애 상황과 조치</h3>
+      <p>인덱스 부재 CPU 폭주, 연결 포화, XID wraparound, 락 체인, dead tuple·horizon·TOAST 문제 등 PostgreSQL 장애 시나리오 14개를 정리합니다.</p>
+      <ul class="tags"><li>PostgreSQL</li><li>장애 대응</li><li>모니터링</li></ul>
     </a>
   </div>
 </main>

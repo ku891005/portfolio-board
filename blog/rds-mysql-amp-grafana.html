@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" sizes="32x32" href="../assets/img/favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="../assets/img/favicon-192.png">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<title>AMP와 Grafana로 performance_schema 수집하기 | 임구병 블로그</title>
+<meta name="description" content="RDS for MySQL의 performance_schema 지표를 mysqld_exporter로 수집해 Amazon Managed Service for Prometheus(AMP)에 쌓고, Grafana에서 CloudWatch 지표와 함께 보는 구성을 정리합니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/site.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="../">임구병<small>DBA</small></a>
+    <nav class="site-nav" aria-label="주 메뉴">
+      <a href="../">포트폴리오</a>
+      <a href="./" aria-current="page">블로그</a>
+      <a href="https://ku891005.github.io/aws-price-board/">AWS 비용 추출</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+<article class="post">
+  <header class="post-header">
+    <ul class="tags"><li>RDS for MySQL</li><li>AMP</li><li>Grafana</li><li>performance_schema</li><li>모니터링</li></ul>
+    <h1>AMP와 Grafana로 performance_schema 수집하기</h1>
+    <p class="lead">RDS for MySQL의 performance_schema 지표를 mysqld_exporter로 수집해 Amazon Managed Service for Prometheus(AMP)에 쌓고, Grafana에서 CloudWatch 지표와 함께 보는 구성을 2026년 10월 20일에 테스트한 내용입니다.</p>
+  </header>
+
+  <nav class="post-toc" aria-label="목차"><b>목차</b><ol>
+    <li><a href="#b1">배경</a></li>
+    <li><a href="#b2">구성</a></li>
+    <li><a href="#b3">왜 Exporter인가</a></li>
+    <li><a href="#b4">수집 원칙: 추출기 먼저, CloudWatch는 보완</a></li>
+    <li><a href="#b5">사전 준비</a></li>
+    <li><a href="#b6">설치</a></li>
+    <li><a href="#b7">대시보드 패널 구성</a></li>
+    <li><a href="#b8">운영할 때 주의할 점</a></li>
+    <li><a href="#b9">정리</a></li>
+  </ol></nav>
+
+<section id="b1">
+  <h2>1. 배경</h2>
+  <p>RDS for MySQL을 모니터링할 때 두 가지를 주로 써 왔습니다. <b>CloudWatch</b>로 인스턴스 리소스를 보고, <b>Database Insights</b>로 어떤 쿼리가 어느 시간대에 DB 부하를 가장 많이 차지했는지 봅니다. CloudWatch에서 주로 보는 지표는 다음과 같습니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>구분</th><th>CloudWatch 지표 (AWS/RDS)</th><th>보는 이유</th></tr></thead>
+    <tbody>
+      <tr><td>연결</td><td><code>DatabaseConnections</code></td><td>연결 수 급증, <code>max_connections</code> 근접 여부</td></tr>
+      <tr><td>CPU</td><td><code>CPUUtilization</code> (T 계열은 <code>CPUCreditBalance</code>)</td><td>CPU 포화, 버스트 크레딧 소진</td></tr>
+      <tr><td>메모리</td><td><code>FreeableMemory</code>, <code>SwapUsage</code></td><td>메모리 부족, 스왑 발생</td></tr>
+      <tr><td>스토리지</td><td><code>FreeStorageSpace</code></td><td>디스크 여유 공간</td></tr>
+      <tr><td>디스크 I/O</td><td><code>ReadIOPS</code>·<code>WriteIOPS</code>, <code>ReadLatency</code>·<code>WriteLatency</code>, <code>DiskQueueDepth</code></td><td>I/O 처리량, 디스크 지연, 대기 중인 I/O</td></tr>
+      <tr><td>네트워크</td><td><code>NetworkReceiveThroughput</code>·<code>NetworkTransmitThroughput</code></td><td>네트워크 처리량</td></tr>
+      <tr><td>복제</td><td><code>ReplicaLag</code></td><td>읽기 전용 복제본 지연</td></tr>
+      <tr><td>로그</td><td><code>BinLogDiskUsage</code></td><td>바이너리 로그가 차지하는 공간</td></tr>
+      <tr><td>DB 부하</td><td><code>DBLoad</code>, <code>DBLoadCPU</code>, <code>DBLoadNonCPU</code></td><td>Database Insights의 평균 활성 세션 수</td></tr>
+    </tbody>
+  </table></div>
+  <p>여기까지 보면 "특정 쿼리가 특정 시간대에 가장 많은 부하를 차지했다"는 것은 확인됩니다. 그다음 궁금한 것은 <b>그 시간대에 어떤 대기가 발생했는가</b>입니다. Database Insights도 대기 이벤트별 부하를 보여 주지만, 이는 일정 기간의 <b>평균 활성 세션 수</b>입니다. performance_schema의 요약 테이블에만 있는 정보, 예를 들어 대기 이벤트별 누적 횟수와 시간, 테이블·인덱스별 I/O 대기, 테이블 락 대기, 파일 I/O는 따로 수집해야 시간대별 추이로 볼 수 있습니다.</p>
+  <div class="note"><b>목표</b> — performance_schema 지표를 일정 간격으로 수집해 시계열로 남기고, CloudWatch의 리소스 지표와 같은 화면에서 시간대를 맞춰 본다.</div>
+</section>
+
+<section id="b2">
+  <h2>2. 구성</h2>
+  <p>EC2 한 대에 수집기와 Grafana를 올리고, 지표 저장은 AMP에 맡겼습니다.</p>
+
+  <div class="arch" role="img" aria-label="EC2의 mysqld_exporter가 RDS for MySQL에서 지표를 읽고, Prometheus가 수집해 AMP로 보내며, Grafana가 AMP와 CloudWatch를 함께 조회하는 구성">
+    <div class="arch-row">
+      <div class="arch-node">RDS for MySQL<small>performance_schema</small></div>
+    </div>
+    <div class="arch-arrow">↑ 3306 조회 (exporter 계정)</div>
+    <div class="arch-row">
+      <div class="arch-node">mysqld_exporter<small>EC2 · :9104</small></div>
+      <div class="arch-node">Prometheus<small>EC2 · 15초마다 수집</small></div>
+      <div class="arch-node writer">AMP<small>워크스페이스 · 지표 저장</small></div>
+    </div>
+    <div class="arch-arrow">↓ Grafana가 두 곳을 함께 조회 ↓</div>
+    <div class="arch-row">
+      <div class="arch-node writer">Grafana<small>EC2 · 1순위 AMP</small></div>
+      <div class="arch-node">CloudWatch<small>AWS/RDS · 2순위</small></div>
+    </div>
+    <p class="arch-cap">Prometheus → AMP 전송과 Grafana → AMP 조회는 모두 EC2 IAM 역할(SigV4)로 인증</p>
+  </div>
+
+  <div class="tbl"><table>
+    <thead><tr><th>구성 요소</th><th>위치</th><th>역할</th></tr></thead>
+    <tbody>
+      <tr><td>mysqld_exporter</td><td>EC2</td><td>RDS에 접속해 <code>performance_schema</code>, <code>SHOW GLOBAL STATUS</code> 등을 읽어 Prometheus 형식 지표로 노출</td></tr>
+      <tr><td>Prometheus</td><td>EC2</td><td>exporter를 일정 간격으로 수집해 <code>remote_write</code>로 AMP에 전송</td></tr>
+      <tr><td>AMP</td><td>AWS 관리형</td><td>지표 저장과 PromQL 조회. 저장소·고가용성을 직접 운영하지 않아도 됨</td></tr>
+      <tr><td>Grafana</td><td>EC2</td><td>AMP와 CloudWatch를 데이터 소스로 등록해 한 대시보드에서 조회</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="b3">
+  <h2>3. 왜 Exporter인가</h2>
+  <p>Exporter는 GitHub에 공개된 오픈소스입니다. 필요한 지표를 수집기 단위로 골라 켜고 끌 수 있고, 기본 수집기에 없는 정보는 직접 쿼리를 작성해 지표로 만들 수도 있습니다. 그래서 <b>상용 모니터링 도구에 가까운 시스템을 우리 환경에 맞게 직접 구성할 수 있다는 것</b>이 가장 큰 장점입니다.</p>
+  <p>mysqld_exporter의 수집기는 세 단계로 나눠 볼 수 있습니다.</p>
+  <ul>
+    <li><b>기본 수집기</b> — <code>SHOW GLOBAL STATUS</code>, <code>SHOW GLOBAL VARIABLES</code> 등. 연결 수, QPS, InnoDB 버퍼 풀, 행 락 대기 횟수처럼 전역 집계 지표를 설치 즉시 수집합니다.</li>
+    <li><b>선택 수집기</b> — <code>--collect.perf_schema.*</code> 같은 플래그로 켭니다. 대기 이벤트, 쿼리 다이제스트, 테이블·인덱스 I/O 대기처럼 비용이 더 드는 지표라 기본으로는 꺼져 있습니다.</li>
+    <li><b>커스텀 쿼리</b> — mysqld_exporter 자체에는 임의 쿼리 기능이 없어서, sql_exporter 같은 범용 익스포터에 SQL을 정의해 지표로 만듭니다. 락 블로킹 관계, 메타데이터 락처럼 공식 수집기에 없는 진단을 채울 때 씁니다.</li>
+  </ul>
+
+</section>
+
+<section id="b4">
+  <h2>4. 수집 원칙: 추출기 먼저, CloudWatch는 보완</h2>
+  <p>같은 성격의 지표가 양쪽에 있으면 <b>추출기(mysqld_exporter)를 1순위</b>로 쓰고, 추출기가 줄 수 없는 지표만 <b>CloudWatch에서 2순위</b>로 가져왔습니다. RDS는 OS에 접근할 수 없어서 exporter는 DB 안의 정보만 읽을 수 있습니다. 그래서 CPU 사용률 같은 OS 수준 지표는 CloudWatch가 유일한 출처입니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>항목</th><th>출처</th><th>지표 예시</th></tr></thead>
+    <tbody>
+      <tr><td>대기 이벤트</td><td>추출기</td><td><code>mysql_perf_schema_events_waits_seconds_total</code>, <code>mysql_perf_schema_events_waits_total</code></td></tr>
+      <tr><td>테이블·인덱스 I/O 대기</td><td>추출기</td><td><code>mysql_perf_schema_table_io_waits_seconds_total</code>, <code>mysql_perf_schema_index_io_waits_seconds_total</code></td></tr>
+      <tr><td>테이블 락 대기 (누적)</td><td>추출기</td><td><code>mysql_perf_schema_sql_lock_waits_seconds_total</code></td></tr>
+      <tr><td>쿼리 다이제스트</td><td>추출기</td><td><code>mysql_perf_schema_events_statements_seconds_total</code></td></tr>
+      <tr><td>연결·세션·처리량</td><td>추출기</td><td><code>mysql_global_status_threads_connected</code>, <code>mysql_global_status_threads_running</code>, <code>mysql_global_status_commands_total</code></td></tr>
+      <tr><td>CPU</td><td>CloudWatch</td><td><code>CPUUtilization</code></td></tr>
+      <tr><td>메모리</td><td>CloudWatch</td><td><code>FreeableMemory</code>, <code>SwapUsage</code></td></tr>
+      <tr><td>디스크</td><td>CloudWatch</td><td><code>FreeStorageSpace</code>, <code>ReadIOPS</code>·<code>WriteIOPS</code>, <code>ReadLatency</code>·<code>WriteLatency</code>, <code>DiskQueueDepth</code></td></tr>
+      <tr><td>네트워크</td><td>CloudWatch</td><td><code>NetworkReceiveThroughput</code>, <code>NetworkTransmitThroughput</code></td></tr>
+    </tbody>
+  </table></div>
+  <p>연결 수는 CloudWatch의 <code>DatabaseConnections</code>로도 볼 수 있지만, 원칙에 따라 추출기의 <code>mysql_global_status_threads_connected</code>를 먼저 씁니다. 수집 간격을 직접 정할 수 있고, 대기 지표와 같은 데이터 소스에서 함께 그릴 수 있기 때문입니다.</p>
+</section>
+
+<section id="b5">
+  <h2>5. 사전 준비</h2>
+  <ul>
+    <li><b>performance_schema 켜기</b> — Database Insights(Performance Insights)를 쓰고 파라미터 그룹의 <code>performance_schema</code>가 기본값(Source: System default)이면 자동으로 관리됩니다. 직접 바꾼 경우 값을 1로 두고, 켜고 끌 때는 재부팅이 필요합니다.</li>
+    <li><b>EC2 IAM 역할</b> — <code>AmazonPrometheusRemoteWriteAccess</code>(AMP 전송), <code>AmazonPrometheusQueryAccess</code>(Grafana 조회), <code>CloudWatchReadOnlyAccess</code>(Grafana의 CloudWatch 조회)를 붙인 역할을 EC2에 연결</li>
+    <li><b>보안 그룹</b> — RDS 보안 그룹에서 EC2의 3306 접근 허용. Grafana(3000)는 접속할 IP만 허용</li>
+    <li><b>exporter 계정</b> — 읽기 권한만 주고, 동시 접속 수를 제한</li>
+  </ul>
+</section>
+
+<section id="b6">
+  <h2>6. 설치</h2>
+  <p>테스트 구성을 간단히 정리한 코드입니다. 엔드포인트, 워크스페이스 ID, IP, 버전은 환경에 맞게 바꿔야 합니다. EC2는 Amazon Linux 2023(x86_64) 기준이고, 설정 파일은 경로를 적어 둔 위치에 만들면 됩니다.</p>
+
+  <h3>6-1. AMP 워크스페이스 생성</h3>
+  <div class="code-block"><div class="code-head"><span class="lang">Bash</span></div><pre class="code"><code><span class="c1"># AMP 워크스페이스 생성 (서울 리전 예시)</span>
+<span class="nf">aws</span><span class="w"> </span>amp<span class="w"> </span>create-workspace<span class="w"> </span>--alias<span class="w"> </span>rds-mysql-monitoring<span class="w"> </span>--region<span class="w"> </span>ap-northeast-2
+
+<span class="c1"># 워크스페이스 ID와 엔드포인트 확인</span>
+<span class="nf">aws</span><span class="w"> </span>amp<span class="w"> </span>list-workspaces<span class="w"> </span>--alias<span class="w"> </span>rds-mysql-monitoring<span class="w"> </span>--region<span class="w"> </span>ap-northeast-2<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--query<span class="w"> </span><span class="s1">'workspaces[0].[workspaceId,prometheusEndpoint]'</span><span class="w"> </span>--output<span class="w"> </span>text</code></pre></div>
+
+  <h3>6-2. RDS 확인과 exporter 계정 생성</h3>
+  <div class="code-block"><div class="code-head"><span class="lang">SQL</span></div><pre class="code"><code><span class="c1">-- performance_schema 활성 여부 확인 (1 = ON)</span>
+<span class="k">SHOW</span><span class="w"> </span><span class="k">VARIABLES</span><span class="w"> </span><span class="k">LIKE</span><span class="w"> </span><span class="s1">'performance_schema'</span><span class="p">;</span>
+
+<span class="c1">-- 대기 이벤트 instrument가 켜져 있는지 확인</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="n">ENABLED</span><span class="p">,</span><span class="w"> </span><span class="nf">COUNT</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">performance_schema</span><span class="p">.</span><span class="n">setup_instruments</span>
+<span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="k">NAME</span><span class="w"> </span><span class="k">LIKE</span><span class="w"> </span><span class="s1">'wait/%'</span><span class="w"> </span><span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">ENABLED</span><span class="p">;</span>
+
+<span class="c1">-- exporter 전용 계정 (호스트는 EC2 사설 IP로 제한)</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="k">USER</span><span class="w"> </span><span class="s1">'exporter'</span><span class="nv">@'10.0.1.10'</span><span class="w"> </span><span class="k">IDENTIFIED</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="s1">'비밀번호'</span><span class="w"> </span><span class="k">WITH</span><span class="w"> </span><span class="k">MAX_USER_CONNECTIONS</span><span class="w"> </span><span class="mi">3</span><span class="p">;</span>
+<span class="k">GRANT</span><span class="w"> </span><span class="k">PROCESS</span><span class="p">,</span><span class="w"> </span><span class="k">REPLICATION</span><span class="w"> </span><span class="k">CLIENT</span><span class="p">,</span><span class="w"> </span><span class="k">SELECT</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="o">*</span><span class="p">.</span><span class="o">*</span><span class="w"> </span><span class="k">TO</span><span class="w"> </span><span class="s1">'exporter'</span><span class="nv">@'10.0.1.10'</span><span class="p">;</span></code></pre></div>
+
+  <h3>6-3. mysqld_exporter</h3>
+  <p>performance_schema 관련 수집기는 모두 기본으로 꺼져 있어서, 필요한 것만 플래그로 켭니다.</p>
+  <div class="code-block"><div class="code-head"><span class="lang">Bash</span></div><pre class="code"><code><span class="nv">VER</span><span class="o">=</span><span class="m">0</span>.21.0
+<span class="nf">curl</span><span class="w"> </span>-LO<span class="w"> </span>https://github.com/prometheus/mysqld_exporter/releases/download/v<span class="si">${</span><span class="nv">VER</span><span class="si">}</span>/mysqld_exporter-<span class="si">${</span><span class="nv">VER</span><span class="si">}</span>.linux-amd64.tar.gz
+<span class="nf">tar</span><span class="w"> </span>xzf<span class="w"> </span>mysqld_exporter-<span class="si">${</span><span class="nv">VER</span><span class="si">}</span>.linux-amd64.tar.gz
+<span class="nf">sudo</span><span class="w"> </span><span class="nf">mv</span><span class="w"> </span>mysqld_exporter-<span class="si">${</span><span class="nv">VER</span><span class="si">}</span>.linux-amd64/mysqld_exporter<span class="w"> </span>/usr/local/bin/
+<span class="nf">sudo</span><span class="w"> </span><span class="nf">useradd</span><span class="w"> </span>--system<span class="w"> </span>--no-create-home<span class="w"> </span>--shell<span class="w"> </span>/sbin/nologin<span class="w"> </span>exporter</code></pre></div>
+  <div class="code-block"><div class="code-head"><span class="lang">INI</span><span class="path">/etc/mysqld_exporter.cnf</span></div><pre class="code"><code><span class="k">[client]</span>
+<span class="na">user</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">exporter</span>
+<span class="na">password</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">비밀번호</span></code></pre></div>
+  <div class="code-block"><div class="code-head"><span class="lang">systemd</span><span class="path">/etc/systemd/system/mysqld_exporter.service</span></div><pre class="code"><code><span class="k">[Unit]</span>
+<span class="na">Description</span><span class="o">=</span><span class="s">mysqld_exporter for RDS for MySQL</span>
+<span class="na">After</span><span class="o">=</span><span class="s">network-online.target</span>
+
+<span class="k">[Service]</span>
+<span class="na">User</span><span class="o">=</span><span class="s">exporter</span>
+<span class="na">ExecStart</span><span class="o">=</span><span class="s">/usr/local/bin/mysqld_exporter </span>\
+<span class="w">  </span><span class="s">--config.my-cnf=/etc/mysqld_exporter.cnf </span>\
+<span class="w">  </span><span class="s">--mysqld.address=mydb.xxxxxxxx.ap-northeast-2.rds.amazonaws.com:3306 </span>\
+<span class="w">  </span><span class="s">--collect.perf_schema.eventswaits </span>\
+<span class="w">  </span><span class="s">--collect.perf_schema.file_events </span>\
+<span class="w">  </span><span class="s">--collect.perf_schema.tableiowaits </span>\
+<span class="w">  </span><span class="s">--collect.perf_schema.indexiowaits </span>\
+<span class="w">  </span><span class="s">--collect.perf_schema.tablelocks </span>\
+<span class="w">  </span><span class="s">--collect.perf_schema.eventsstatements </span>\
+<span class="w">  </span><span class="s">--collect.perf_schema.memory_events</span>
+<span class="na">Restart</span><span class="o">=</span><span class="s">always</span>
+
+<span class="k">[Install]</span>
+<span class="na">WantedBy</span><span class="o">=</span><span class="s">multi-user.target</span></code></pre></div>
+  <div class="code-block"><div class="code-head"><span class="lang">Bash</span></div><pre class="code"><code><span class="nf">sudo</span><span class="w"> </span><span class="nf">chown</span><span class="w"> </span>exporter:exporter<span class="w"> </span>/etc/mysqld_exporter.cnf
+<span class="nf">sudo</span><span class="w"> </span><span class="nf">chmod</span><span class="w"> </span><span class="m">600</span><span class="w"> </span>/etc/mysqld_exporter.cnf
+<span class="nf">sudo</span><span class="w"> </span><span class="nf">systemctl</span><span class="w"> </span>daemon-reload
+<span class="nf">sudo</span><span class="w"> </span><span class="nf">systemctl</span><span class="w"> </span><span class="nb">enable</span><span class="w"> </span>--now<span class="w"> </span>mysqld_exporter
+
+<span class="c1"># 수집 확인</span>
+<span class="nf">curl</span><span class="w"> </span>-s<span class="w"> </span>localhost:9104/metrics<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>mysql_perf_schema_events_waits_seconds_total<span class="w"> </span><span class="p">|</span><span class="w"> </span>head</code></pre></div>
+
+  <h3>6-4. Prometheus (AMP로 전송)</h3>
+  <p>Prometheus는 수집과 전송만 맡고, 오래 보관하는 일은 AMP가 합니다. <code>sigv4</code> 설정이 있으면 EC2 IAM 역할로 서명해 AMP에 보냅니다.</p>
+  <div class="code-block"><div class="code-head"><span class="lang">Bash</span></div><pre class="code"><code><span class="nv">VER</span><span class="o">=</span><span class="m">3</span>.16.0
+<span class="nf">curl</span><span class="w"> </span>-LO<span class="w"> </span>https://github.com/prometheus/prometheus/releases/download/v<span class="si">${</span><span class="nv">VER</span><span class="si">}</span>/prometheus-<span class="si">${</span><span class="nv">VER</span><span class="si">}</span>.linux-amd64.tar.gz
+<span class="nf">tar</span><span class="w"> </span>xzf<span class="w"> </span>prometheus-<span class="si">${</span><span class="nv">VER</span><span class="si">}</span>.linux-amd64.tar.gz
+<span class="nf">sudo</span><span class="w"> </span><span class="nf">mv</span><span class="w"> </span>prometheus-<span class="si">${</span><span class="nv">VER</span><span class="si">}</span>.linux-amd64/prometheus<span class="w"> </span>/usr/local/bin/
+<span class="nf">sudo</span><span class="w"> </span><span class="nf">useradd</span><span class="w"> </span>--system<span class="w"> </span>--no-create-home<span class="w"> </span>--shell<span class="w"> </span>/sbin/nologin<span class="w"> </span>prometheus
+<span class="nf">sudo</span><span class="w"> </span><span class="nf">mkdir</span><span class="w"> </span>-p<span class="w"> </span>/etc/prometheus<span class="w"> </span>/var/lib/prometheus
+<span class="nf">sudo</span><span class="w"> </span><span class="nf">chown</span><span class="w"> </span>prometheus:prometheus<span class="w"> </span>/var/lib/prometheus</code></pre></div>
+  <div class="code-block"><div class="code-head"><span class="lang">YAML</span><span class="path">/etc/prometheus/prometheus.yml</span></div><pre class="code"><code><span class="nt">global</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">scrape_interval</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">15s</span>
+
+<span class="nt">scrape_configs</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">job_name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">rds-mysql</span>
+<span class="w">    </span><span class="nt">static_configs</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">targets</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">'localhost:9104'</span><span class="p p-Indicator">]</span>
+<span class="w">        </span><span class="nt">labels</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">db_instance</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">mydb</span>
+
+<span class="nt">remote_write</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://aps-workspaces.ap-northeast-2.amazonaws.com/workspaces/ws-xxxxxxxx/api/v1/remote_write</span>
+<span class="w">    </span><span class="nt">sigv4</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">region</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ap-northeast-2</span>
+<span class="w">    </span><span class="nt">queue_config</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">max_samples_per_send</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1000</span>
+<span class="w">      </span><span class="nt">max_shards</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">200</span>
+<span class="w">      </span><span class="nt">capacity</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2500</span></code></pre></div>
+  <div class="code-block"><div class="code-head"><span class="lang">systemd</span><span class="path">/etc/systemd/system/prometheus.service</span></div><pre class="code"><code><span class="k">[Unit]</span>
+<span class="na">Description</span><span class="o">=</span><span class="s">Prometheus (remote_write to AMP)</span>
+<span class="na">After</span><span class="o">=</span><span class="s">network-online.target</span>
+
+<span class="k">[Service]</span>
+<span class="na">User</span><span class="o">=</span><span class="s">prometheus</span>
+<span class="na">ExecStart</span><span class="o">=</span><span class="s">/usr/local/bin/prometheus </span>\
+<span class="w">  </span><span class="s">--config.file=/etc/prometheus/prometheus.yml </span>\
+<span class="w">  </span><span class="s">--storage.tsdb.path=/var/lib/prometheus </span>\
+<span class="w">  </span><span class="s">--storage.tsdb.retention.time=1d</span>
+<span class="na">Restart</span><span class="o">=</span><span class="s">always</span>
+
+<span class="k">[Install]</span>
+<span class="na">WantedBy</span><span class="o">=</span><span class="s">multi-user.target</span></code></pre></div>
+  <div class="code-block"><div class="code-head"><span class="lang">Bash</span></div><pre class="code"><code><span class="nf">sudo</span><span class="w"> </span><span class="nf">systemctl</span><span class="w"> </span>daemon-reload
+<span class="nf">sudo</span><span class="w"> </span><span class="nf">systemctl</span><span class="w"> </span><span class="nb">enable</span><span class="w"> </span>--now<span class="w"> </span>prometheus</code></pre></div>
+
+  <h3>6-5. Grafana (AMP + CloudWatch)</h3>
+  <div class="code-block"><div class="code-head"><span class="lang">INI</span><span class="path">/etc/yum.repos.d/grafana.repo</span></div><pre class="code"><code><span class="k">[grafana]</span>
+<span class="na">name</span><span class="o">=</span><span class="s">grafana</span>
+<span class="na">baseurl</span><span class="o">=</span><span class="s">https://rpm.grafana.com</span>
+<span class="na">repo_gpgcheck</span><span class="o">=</span><span class="s">1</span>
+<span class="na">enabled</span><span class="o">=</span><span class="s">1</span>
+<span class="na">gpgcheck</span><span class="o">=</span><span class="s">1</span>
+<span class="na">gpgkey</span><span class="o">=</span><span class="s">https://rpm.grafana.com/gpg.key</span>
+<span class="na">sslverify</span><span class="o">=</span><span class="s">1</span>
+<span class="na">sslcacert</span><span class="o">=</span><span class="s">/etc/pki/tls/certs/ca-bundle.crt</span></code></pre></div>
+  <div class="code-block"><div class="code-head"><span class="lang">Bash</span></div><pre class="code"><code><span class="nf">sudo</span><span class="w"> </span><span class="nf">dnf</span><span class="w"> </span>install<span class="w"> </span>-y<span class="w"> </span>grafana
+<span class="nf">sudo</span><span class="w"> </span><span class="nf">grafana</span><span class="w"> </span>cli<span class="w"> </span>plugins<span class="w"> </span>install<span class="w"> </span>grafana-amazonprometheus-datasource</code></pre></div>
+  <div class="code-block"><div class="code-head"><span class="lang">YAML</span><span class="path">/etc/grafana/provisioning/datasources/aws.yaml</span></div><pre class="code"><code><span class="nt">apiVersion</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
+<span class="nt">datasources</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">AMP</span>
+<span class="w">    </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">grafana-amazonprometheus-datasource</span>
+<span class="w">    </span><span class="nt">access</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">proxy</span>
+<span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://aps-workspaces.ap-northeast-2.amazonaws.com/workspaces/ws-xxxxxxxx</span>
+<span class="w">    </span><span class="nt">isDefault</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">    </span><span class="nt">jsonData</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">sigV4Auth</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">      </span><span class="nt">sigV4AuthType</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ec2_iam_role</span>
+<span class="w">      </span><span class="nt">sigV4Region</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ap-northeast-2</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">CloudWatch</span>
+<span class="w">    </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cloudwatch</span>
+<span class="w">    </span><span class="nt">jsonData</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">authType</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">default</span>
+<span class="w">      </span><span class="nt">defaultRegion</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ap-northeast-2</span></code></pre></div>
+  <div class="code-block"><div class="code-head"><span class="lang">Bash</span></div><pre class="code"><code><span class="nf">sudo</span><span class="w"> </span><span class="nf">systemctl</span><span class="w"> </span><span class="nb">enable</span><span class="w"> </span>--now<span class="w"> </span>grafana-server</code></pre></div>
+</section>
+
+<section id="b7">
+  <h2>7. 대시보드 패널 구성</h2>
+  <p>위쪽에는 CloudWatch 리소스 패널(CPU, 메모리, 디스크, 네트워크)을, 아래쪽에는 AMP 대기 패널을 두고 같은 시간 범위로 맞춰 봅니다. Database Insights에서 부하가 컸던 시간대를 고른 뒤, 그 구간에 어떤 대기가 늘었는지 확인하는 흐름입니다.</p>
+  <div class="code-block"><div class="code-head"><span class="lang">PromQL</span></div><pre class="code"><code><span class="c1"># 대기 이벤트별 초당 대기 시간 Top 10 (idle 제외)</span>
+<span class="k">topk</span><span class="o">(</span><span class="mi">10</span><span class="p">,</span><span class="w"> </span><span class="kr">rate</span><span class="o">(</span><span class="nv">mysql_perf_schema_events_waits_seconds_total</span><span class="p">{</span><span class="nl">event_name</span><span class="o">!=</span><span class="p">"</span><span class="s">idle</span><span class="p">"}[</span><span class="s">5m</span><span class="p">]</span><span class="o">))</span>
+
+<span class="c1"># 대기 이벤트별 초당 발생 횟수 Top 10</span>
+<span class="k">topk</span><span class="o">(</span><span class="mi">10</span><span class="p">,</span><span class="w"> </span><span class="kr">rate</span><span class="o">(</span><span class="nv">mysql_perf_schema_events_waits_total</span><span class="p">{</span><span class="nl">event_name</span><span class="o">!=</span><span class="p">"</span><span class="s">idle</span><span class="p">"}[</span><span class="s">5m</span><span class="p">]</span><span class="o">))</span>
+
+<span class="c1"># 테이블별 I/O 대기 시간 (어느 테이블에서 기다렸는지)</span>
+<span class="k">topk</span><span class="o">(</span><span class="mi">10</span><span class="p">,</span><span class="w"> </span><span class="k">sum</span><span class="w"> </span><span class="k">by</span><span class="w"> </span><span class="o">(</span><span class="nv">schema</span><span class="p">,</span><span class="w"> </span><span class="nv">name</span><span class="o">)</span><span class="w"> </span><span class="o">(</span><span class="kr">rate</span><span class="o">(</span><span class="nv">mysql_perf_schema_table_io_waits_seconds_total</span><span class="p">[</span><span class="s">5m</span><span class="p">]</span><span class="o">)))</span>
+
+<span class="c1"># 테이블 락 대기 시간</span>
+<span class="k">topk</span><span class="o">(</span><span class="mi">10</span><span class="p">,</span><span class="w"> </span><span class="k">sum</span><span class="w"> </span><span class="k">by</span><span class="w"> </span><span class="o">(</span><span class="nv">schema</span><span class="p">,</span><span class="w"> </span><span class="nv">name</span><span class="o">)</span><span class="w"> </span><span class="o">(</span><span class="kr">rate</span><span class="o">(</span><span class="nv">mysql_perf_schema_sql_lock_waits_seconds_total</span><span class="p">[</span><span class="s">5m</span><span class="p">]</span><span class="o">)))</span>
+
+<span class="c1"># 쿼리 다이제스트별 실행 시간 (Database Insights의 Top SQL과 대조용)</span>
+<span class="k">topk</span><span class="o">(</span><span class="mi">10</span><span class="p">,</span><span class="w"> </span><span class="kr">rate</span><span class="o">(</span><span class="nv">mysql_perf_schema_events_statements_seconds_total</span><span class="p">[</span><span class="s">5m</span><span class="p">]</span><span class="o">))</span>
+
+<span class="c1"># 함께 보는 상태 지표</span>
+<span class="nv">mysql_global_status_threads_running</span>
+<span class="kr">rate</span><span class="o">(</span><span class="nv">mysql_global_status_innodb_row_lock_waits</span><span class="p">[</span><span class="s">5m</span><span class="p">]</span><span class="o">)</span></code></pre></div>
+  <div class="note"><b>읽는 법</b> — performance_schema 요약 테이블은 서버 시작 이후 누적값이라, 그대로 그리면 계속 올라가기만 합니다. 반드시 <code>rate()</code>로 구간별 증가량을 봐야 "그 시간대에 무엇이 늘었는지"가 보입니다.</div>
+</section>
+
+<section id="b8">
+  <h2>8. 운영할 때 주의할 점</h2>
+  <ul>
+    <li><b>수집 부하</b> — exporter는 수집할 때마다 RDS에 쿼리를 보냅니다. 수집 간격을 너무 짧게 잡지 말고, exporter 계정의 동시 접속 수를 제한합니다.</li>
+    <li><b>지표 개수(카디널리티)</b> — 쿼리 다이제스트, 테이블별 지표는 라벨 조합이 많아 시계열 수가 빠르게 늘어납니다. AMP는 수집한 샘플 수에 따라 비용이 나오므로, 필요한 수집기만 켜고 <code>--collect.perf_schema.eventsstatements.limit</code> 같은 옵션으로 개수를 제한합니다.</li>
+    <li><b>재시작 시 초기화</b> — 인스턴스를 재부팅하거나 장애 조치가 일어나면 누적값이 0부터 다시 시작합니다. <code>rate()</code>는 이 초기화를 감안해 계산합니다.</li>
+    <li><b>instrument 설정</b> — 수집하려는 대기 이벤트의 instrument가 꺼져 있으면 값이 쌓이지 않습니다. <code>setup_instruments</code>에서 먼저 확인합니다.</li>
+    <li><b>접속 정보 관리</b> — exporter 비밀번호 파일은 권한을 600으로 두고, 운영 환경에서는 Secrets Manager 등으로 관리하는 방안을 검토합니다.</li>
+  </ul>
+</section>
+
+<section id="b9">
+  <h2>9. 정리</h2>
+  <ul>
+    <li>CloudWatch는 인스턴스 리소스, Database Insights는 쿼리 레벨 부하를 보여 주지만, performance_schema에만 있는 대기 정보는 따로 수집해야 시간대별로 볼 수 있습니다.</li>
+    <li>Exporter는 오픈소스라 필요한 지표를 골라 쓰고 커스텀 쿼리로 넓힐 수 있어, 상용 도구에 가까운 모니터링을 직접 구성할 수 있습니다.</li>
+    <li>EC2에 mysqld_exporter·Prometheus·Grafana를 두고 지표는 AMP에 저장하면, 저장소를 직접 운영하지 않고도 PromQL로 대기 추이를 볼 수 있습니다.</li>
+    <li>지표는 <b>추출기가 1순위</b>, 추출기가 줄 수 없는 CPU 같은 OS 수준 지표만 <b>CloudWatch가 2순위</b>입니다.</li>
+    <li>누적값은 <code>rate()</code>로 보고, 수집 부하와 지표 개수를 함께 관리해야 합니다.</li>
+  </ul>
+</section>
+
+  <p class="post-disclaimer">테스트 구성을 정리한 글입니다. 설치 코드는 흐름을 보여 주기 위한 예시이며, 버전과 세부 옵션은 각 프로젝트와 AWS 공식 문서로 확인하세요.</p>
+  <nav class="post-nav" aria-label="글 이동"><a href="./">← 블로그 목록</a><a href="../">포트폴리오 →</a></nav>
+</article>
+</main>
+<footer class="site-footer">
+  <div class="wrap"><span>© 임구병 · <a href="mailto:limsome89@naver.com">limsome89@naver.com</a></span><span>2026년 12월 업데이트</span></div>
+</footer>
+</body>
+</html>
