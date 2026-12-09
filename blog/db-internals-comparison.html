@@ -37,7 +37,7 @@
     </div>
   </header>
 
-  <nav class="post-toc" aria-label="목차"><b>목차</b><ol><li><a href="#s1">비교 기준</a></li><li><a href="#s2">전체 아키텍처</a></li><li><a href="#s3">메모리 구조</a></li><li><a href="#s4">스토리지 구조</a></li><li><a href="#s5">로그와 트랜잭션</a></li><li><a href="#s6">동시성 제어</a></li><li><a href="#s7">옵티마이저와 실행 계획</a></li><li><a href="#s8">백업·복구와 고가용성</a></li><li><a href="#s9">진단 도구</a></li><li><a href="#s10">한눈에 보는 요약</a></li></ol></nav>
+  <nav class="post-toc" aria-label="목차"><b>목차</b><ol><li><a href="#s1">비교 기준</a></li><li><a href="#s2">전체 아키텍처</a></li><li><a href="#s3">메모리 구조</a></li><li><a href="#s4">스토리지 구조</a></li><li><a href="#s5">로그와 트랜잭션</a></li><li><a href="#s6">동시성 제어</a></li><li><a href="#s7">옵티마이저와 실행 계획</a></li><li><a href="#s8">백업·복구와 고가용성</a></li><li><a href="#s9">진단 도구</a></li></ol></nav>
 
 <!-- 1 -->
 <section id="s1">
@@ -71,7 +71,7 @@
         <li>멀티테넌트(CDB 안에 여러 PDB). 스키마 = 사용자</li>
       </ul></div>
   </div>
-  <div class="note"><b>핵심 차이</b> — SQL Server는 OS 위에 자체 스케줄러(SQLOS)를 올려 스레드를 직접 관리하고, MySQL은 OS 스레드에 그대로 맡기며, Oracle은 역할별 프로세스로 나눕니다. 그래서 MySQL은 커넥션 수가 곧 스레드 수라 커넥션 관리가 특히 중요합니다(스레드 풀은 Enterprise·Percona·MariaDB에서 제공).</div>
+  <div class="note"><b>핵심 차이</b> — SQL Server는 OS 위에 자체 스케줄러(SQLOS)를 올려 스레드를 직접 관리하고, MySQL은 OS 스레드에 그대로 맡기며, Oracle은 역할별 프로세스로 나눕니다. 그래서 MySQL은 커넥션 수가 곧 스레드 수라 커넥션 관리가 특히 중요합니다(스레드 풀은 Enterprise·Percona·MariaDB에서 제공). MySQL·MariaDB의 최대 커넥션 수(<code>max_connections</code>)는 직접 운영하는 서버에서는 <code>my.cnf</code>에 서버 사양에 맞춰 정하고, AWS RDS에서는 파라미터 그룹에서 조정합니다. RDS 기본값은 인스턴스 메모리로 계산하는 수식(MySQL은 <code>{DBInstanceClassMemory/12582880}</code>)이라 인스턴스 타입을 바꾸면 함께 바뀌므로, 고정값으로 바꾸기보다 수식을 유지하는 편이 권장됩니다.</div>
 </section>
 
 <!-- 3 -->
@@ -235,53 +235,6 @@
   <div class="note"><b>참고</b> — Oracle의 AWR·ASH·ADDM은 Enterprise Edition의 Diagnostics Pack 라이선스가 필요합니다.</div>
 </section>
 
-<!-- 10 -->
-<section id="s10">
-  <h2>10. 한눈에 보는 요약</h2>
-  <div class="tbl"><table>
-    <thead><tr><th>항목</th><th class="ms">SQL Server</th><th class="my">MySQL (InnoDB)</th><th class="or">Oracle</th></tr></thead>
-    <tbody>
-      <tr><td>실행 모델</td><td>단일 프로세스 + SQLOS 스케줄러</td><td>커넥션당 스레드</td><td>멀티 프로세스(Unix 계열)</td></tr>
-      <tr><td>I/O 단위</td><td>8KB 페이지</td><td>16KB 페이지</td><td>8KB 블록(기본)</td></tr>
-      <tr><td>테이블 구조</td><td>힙 / 클러스터형 선택</td><td>항상 PK 클러스터형</td><td>힙(기본) / IOT</td></tr>
-      <tr><td>로그</td><td>트랜잭션 로그 하나</td><td>Redo + Undo + Binary Log</td><td>Redo + Undo 테이블스페이스</td></tr>
-      <tr><td>기본 동시성</td><td>락 기반 READ COMMITTED</td><td>MVCC REPEATABLE READ</td><td>MVCC READ COMMITTED</td></tr>
-      <tr><td>락 에스컬레이션</td><td>있음</td><td>없음</td><td>없음</td></tr>
-      <tr><td>실행 계획 공유</td><td>공유 (Plan Cache)</td><td>공유 안 함</td><td>공유 (Library Cache)</td></tr>
-      <tr><td>DDL과 트랜잭션</td><td>DDL도 트랜잭션 안에서 롤백 가능</td><td>DDL 실행 시 암묵적 커밋</td><td>DDL 실행 시 암묵적 커밋</td></tr>
-      <tr><td>대표 HA</td><td>Always On AG</td><td>복제, Group Replication</td><td>RAC, Data Guard</td></tr>
-    </tbody>
-  </table></div>
-
-  <h3>SQL Server에 익숙한 DBA가 특히 주의할 점</h3>
-  <div class="cards">
-    <div class="card my"><h4>MySQL로 갈 때</h4>
-      <ul>
-        <li>PK 설계가 곧 물리 저장 구조</li>
-        <li>REPEATABLE READ의 Gap Lock 때문에 생기는 데드락</li>
-        <li>긴 트랜잭션이 Undo 누적과 MDL 대기를 함께 일으킴</li>
-        <li>세션 버퍼 × 커넥션 수로 메모리가 커질 수 있음</li>
-        <li>SP 캐시가 커넥션별이라 SP 남용은 메모리 부담</li>
-        <li>DDL은 자동 커밋, 큰 테이블 변경은 온라인 DDL 도구 검토</li>
-      </ul></div>
-    <div class="card or"><h4>Oracle로 갈 때</h4>
-      <ul>
-        <li>바인드 변수를 안 쓰면 Hard Parse로 Shared Pool 경합</li>
-        <li>Undo 보관 기간이 짧으면 ORA-01555</li>
-        <li>오류 시 트랜잭션 전체가 아니라 문장 단위 롤백</li>
-        <li>빈 문자열(<code>''</code>)을 NULL로 취급</li>
-        <li>DDL은 자동 커밋</li>
-        <li>AWR 등 진단 기능의 라이선스 범위 확인</li>
-      </ul></div>
-    <div class="card ms"><h4>공통으로 가져갈 것</h4>
-      <ul>
-        <li>WAL과 체크포인트 원리는 같음</li>
-        <li>실행 계획을 읽는 방법과 인덱스 설계 원칙은 그대로 통함</li>
-        <li>대기(Wait) 기반으로 병목을 찾는 접근 방식도 동일</li>
-        <li>차이는 "무엇을 공유하는가"와 "동시성 기본값"에서 시작</li>
-      </ul></div>
-  </div>
-</section>
 
   <p class="post-disclaimer">개념 이해를 위한 요약 자료입니다. 세부 동작과 기본값은 버전·설정에 따라 다를 수 있으니, 운영에 적용할 때는 각 DBMS의 공식 문서로 확인하세요.</p>
   <nav class="post-nav" aria-label="글 이동"><a href="./">← 블로그 목록</a><a href="../">포트폴리오 →</a></nav>
