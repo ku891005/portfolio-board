@@ -119,7 +119,7 @@
       <tr><td>할당 단위</td><td>익스텐트 = 8페이지(64KB). Uniform/Mixed. 할당 정보는 GAM·SGAM·PFS 페이지로 관리</td><td>익스텐트 = 1MB(16KB 페이지 기준 64페이지) → 세그먼트 → 테이블스페이스</td><td>블록 → 익스텐트 → 세그먼트 → 테이블스페이스</td></tr>
       <tr><td>파일 구성</td><td>데이터 파일(.mdf/.ndf)을 파일그룹으로 묶음 + 로그 파일(.ldf)</td><td>테이블별 파일(.ibd, file-per-table), 시스템 테이블스페이스(ibdata1), Undo·임시 테이블스페이스</td><td>데이터 파일을 테이블스페이스로 묶음. ASM 사용 가능. 컨트롤 파일이 DB 구조 정보 보관</td></tr>
       <tr><td>테이블 저장 방식</td><td>힙 또는 클러스터형 인덱스 중 선택</td><td><b>항상 클러스터형 인덱스(PK 순서)</b>. PK가 없으면 숨은 6바이트 Row ID 사용</td><td>기본은 힙. 선택적으로 IOT(Index-Organized Table)</td></tr>
-      <tr><td>보조 인덱스가 가리키는 값</td><td>힙이면 RID, 클러스터형이면 클러스터 키</td><td>PK 값 → PK가 크면 모든 보조 인덱스가 커짐</td><td>ROWID (행의 물리 주소)</td></tr>
+      <tr><td>보조 인덱스가 가리키는 값</td><td>힙이면 RID, 클러스터형이면 클러스터 키. 비고유 클러스터형 인덱스는 키가 중복된 행에 4바이트 uniquifier가 붙어 함께 저장된다</td><td>PK 값 → PK가 크면 모든 보조 인덱스가 커짐</td><td>ROWID (행의 물리 주소)</td></tr>
       <tr><td>임시 공간</td><td><b>tempdb</b> — 인스턴스 전체가 공유 (임시 테이블, 정렬 스필, 버전 스토어)</td><td>세션·전역 임시 테이블스페이스, 내부 임시 테이블(TempTable 엔진)</td><td>Temporary Tablespace (DB 단위)</td></tr>
       <tr><td>Torn Page 보호</td><td>페이지 체크섬</td><td>Doublewrite Buffer (페이지를 두 번 기록)</td><td>블록 체크섬, RMAN 블록 복구</td></tr>
     </tbody>
@@ -157,7 +157,7 @@
       <tr><td>장애 복구</td>
         <td>Analysis → Redo → Undo 3단계(ARIES). ADR 사용 시 롤백이 즉시 완료</td>
         <td>Redo 적용 → 미완료 트랜잭션 Undo로 롤백. Prepare 상태 트랜잭션은 Binary Log 기준으로 정리</td>
-        <td>SMON이 Redo로 Roll Forward → Undo로 Roll Back</td></tr>
+        <td>SMON이 Redo를 적용해 롤 포워드(캐시 복구) → DB 오픈 → 미완료 트랜잭션은 SMON과 서버 프로세스가 백그라운드에서 롤백(트랜잭션 복구)</td></tr>
     </tbody>
   </table></div>
   <div class="flow" aria-label="MySQL 커밋 흐름"><b style="margin-right:4px">MySQL 커밋 흐름</b><span>Redo Prepare</span><i>→</i><span>Binary Log 기록·동기화</span><i>→</i><span>Redo Commit</span></div>

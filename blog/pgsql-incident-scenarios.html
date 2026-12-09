@@ -106,7 +106,7 @@
   <div class="scn-grid">
     <div><h4>현장에서 생기는 상황</h4><ul><li>배치 작업과 사용자 트랜잭션이 같은 행을 동시에 갱신하며 대기가 길어졌다.</li><li>특정 시간대에 응답 지연 민원이 몰리는데 CPU·연결 수는 정상으로 보였다.</li></ul>
       <div class="flow"><span>WAITER: 대기</span><i>→</i><span>MIDDLE: 보유 + 대기</span><i>→</i><span>ROOT: 잠금 보유</span></div></div>
-    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir rel" title="관계·대조">↔</td><td><b>blocking_chain.blocked / blocking_pid</b></td><td>누가 누구를 막는지 체인 구조를 식별하는 커스텀 고유 지표</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>blocked_sessions count / max_wait_sec</b></td><td>대기 세션 수와 최장 대기 시간으로 심각도 파악</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>PI num_blocked_sessions / blocked_transactions</b></td><td>블로킹 존재 여부는 AWS 기본 계층에서도 확인 가능</td></tr></tbody></table></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir rel" title="관계·대조">↔</td><td><b>pg_blocking_pids(pid)</b></td><td>누가 누구를 막는지 체인 구조 확인</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>pg_stat_activity (wait_event_type = 'Lock')</b></td><td>잠금 대기 세션 수와 대기 시간으로 심각도 파악</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>PI num_blocked_sessions / blocked_transactions</b></td><td>블로킹 존재 여부는 AWS 기본 계층에서도 확인 가능</td></tr></tbody></table></div></div>
   </div>
   <div class="act"><div><b>즉시 완화</b><span>pg_blocking_pids로 루트 세션 확인, 종료 영향 검토 후 조치</span></div><div><b>근본 조치</b><span>트랜잭션 시간·잠금 순서 정리로 연쇄 대기 방지</span></div></div>
   <p class="warn"><b>주의</b> 블로킹 존재 자체는 AWS 기본 모니터링(PI)에서도 보이지만, 누가 누구를 막는지의 체인 구조는 별도 쿼리 없이는 파악할 수 없다.</p>
@@ -117,7 +117,7 @@
   <div class="scn-grid">
     <div><h4>현장에서 생기는 상황</h4><ul><li>두 배치 프로세스가 같은 두 계정 레코드를 서로 다른 순서로 갱신해 간헐적 오류가 발생했다.</li><li>피크 시간대에 ERROR: deadlock detected 로그가 쌓이며 트랜잭션 재시도가 증가했다.</li></ul>
       <div class="flow"><span>세션 A: 행 1 보유 → 행 2 요청</span><i>→</i><span>세션 B: 행 2 보유 → 행 1 요청</span><i>→</i><span>순환 대기</span></div></div>
-    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir rel" title="관계·대조">↔</td><td><b>DB 로그: deadlock detected</b></td><td>양쪽 PID·대기 자원·SQL 증거를 로그에서 확인</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>pg_stat_database.deadlocks 증가율</b></td><td>DB별 누적 카운터의 구간 발생 건수 상승</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>pg_deadlocks_total (선택 발행)</b></td><td>별도 파이프라인이 발행할 때만 사용 가능</td></tr></tbody></table></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir rel" title="관계·대조">↔</td><td><b>DB 로그: deadlock detected</b></td><td>양쪽 PID·대기 자원·SQL 증거를 로그에서 확인</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>pg_stat_database.deadlocks 증가율</b></td><td>DB별 누적 카운터의 구간 발생 건수 상승</td></tr></tbody></table></div></div>
   </div>
   <div class="act"><div><b>즉시 완화</b><span>남은 세션은 자동 롤백되지 않으므로 생존 세션에서 COMMIT/ROLLBACK 확인</span></div><div><b>근본 조치</b><span>행 잠금 순서를 애플리케이션 전역에서 일관되게 정렬(예: 항상 낮은 id 먼저)</span></div></div>
   <p class="warn"><b>주의</b> 카운터는 stats_reset을 고려해 증가율로 본다. 로그 상세와 지표 유무는 수집·발행 설정에 좌우된다.</p>
@@ -128,7 +128,7 @@
   <div class="scn-grid">
     <div><h4>현장에서 생기는 상황</h4><ul><li>대량 UPDATE 배치 후 테이블 조회 성능이 점차 느려지는데 원인이 불명확했다.</li><li>특정 핫 테이블만 autovacuum 설정이 꺼져 있어 정리가 안 되고 있었다는 것을 뒤늦게 발견했다.</li></ul>
       <div class="flow"><span>UPDATE / DELETE: 새 버전 생성</span><i>→</i><span>이전 행 버전 누적</span><i>→</i><span>VACUUM이 생성량을 못 따라감</span></div></div>
-    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>pg_stat_user_tables.n_dead_tup</b></td><td>미정리 dead tuple의 통계적 추정치 증가</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>estimated_dead_pct (파생)</b></td><td>추정 dead 비율 상승. 물리 공간과는 다름</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>pgstattuple (선택 실측)</b></td><td>확장 권한·대상 선정 후에만 물리 비율 측정</td></tr></tbody></table></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>pg_stat_user_tables.n_dead_tup</b></td><td>미정리 dead tuple의 통계적 추정치 증가</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>n_dead_tup / (n_live_tup + n_dead_tup)</b></td><td>추정 dead 비율 상승. 물리 공간과는 다름</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>pgstattuple (선택 실측)</b></td><td>확장 권한·대상 선정 후에만 물리 비율 측정</td></tr></tbody></table></div></div>
   </div>
   <div class="act"><div><b>즉시 완화</b><span>긴 스냅샷과 VACUUM 상태 확인 후 필요 시 수동 VACUUM</span></div><div><b>근본 조치</b><span>autovacuum 재활성화, 테이블별 빈도 튜닝</span></div></div>
   <p class="warn"><b>주의</b> n_dead_tup은 추정값이다. 일반 VACUUM은 재사용 공간을 만들 뿐 파일 크기 축소는 조건부이고, VACUUM FULL은 잠금·비용을 별도 검토한다.</p>
@@ -139,7 +139,7 @@
   <div class="scn-grid">
     <div><h4>현장에서 생기는 상황</h4><ul><li>장시간 열려 있는 관리 콘솔 세션이 트랜잭션을 커밋하지 않고 방치됐다.</li><li>VACUUM을 정기 실행했는데도 n_dead_tup이 줄지 않는 이상 현상이 보고됐다.</li></ul>
       <div class="flow"><span>오래된 스냅샷 (과거 버전 필요)</span><i>→</i><span>이전 행 버전 누적</span><i>→</i><span>VACUUM 회수 지연</span></div></div>
-    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>pg_stat_activity.backend_xmin age</b></td><td>idle-in-tx 세션이 붙잡은 스냅샷의 오래된 정도를 직접 측정</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>xmin_horizon.in_state_for</b></td><td>해당 세션이 idle 상태로 머문 시간으로 원인 세션 특정</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>n_dead_tup (VACUUM 전후 비교)</b></td><td>VACUUM 실행에도 줄지 않으면 horizon 차단 의심</td></tr></tbody></table></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>pg_stat_activity.backend_xmin age</b></td><td>idle-in-tx 세션이 붙잡은 스냅샷의 오래된 정도를 직접 측정</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>pg_stat_activity.state_change</b></td><td>idle in transaction 상태로 머문 시간으로 원인 세션 특정</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>n_dead_tup (VACUUM 전후 비교)</b></td><td>VACUUM 실행에도 줄지 않으면 horizon 차단 의심</td></tr></tbody></table></div></div>
   </div>
   <div class="act"><div><b>즉시 완화</b><span>backend_xmin 보유 세션을 확인하고 안전하게 종료 유도</span></div><div><b>근본 조치</b><span>트랜잭션 시간 제한과 앱의 조기 COMMIT 정책 적용</span></div></div>
   <p class="warn"><b>주의</b> idle-in-transaction 전부가 회수를 막는 것은 아니다. backend_xmin·backend_xid와 다른 홀더를 먼저 확인한다.</p>
@@ -150,10 +150,10 @@
   <div class="scn-grid">
     <div><h4>현장에서 생기는 상황</h4><ul><li>운영자가 idle-in-tx 세션을 보고도 항상 위험한지 판단이 서지 않아 대응이 지연됐다.</li><li>같은 idle 상태 경고가 반복되지만 실제 VACUUM 영향 여부가 매번 달라 혼란이 생겼다.</li></ul>
       <div class="flow"><span>READ COMMITTED: 읽기 전용이면 문장 종료 시 스냅샷 해제</span><i>→</i><span>REPEATABLE READ: 트랜잭션 동안 스냅샷 유지</span><i>→</i><span>idle 상태보다 실제 xmin·xid 보유 여부가 기준</span></div></div>
-    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir rel" title="관계·대조">↔</td><td><b>pg_std_vacuum_horizon.max_xid_age</b></td><td>A/B 회차 간 backend horizon 값 차이로 구분 능력 검증</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>pg_std_vacuum_horizon_session_cohort{cohort}</b></td><td>xmin_only / xid_only / xmin_and_xid 등 보유 증거 종류 구분</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>horizon_isolation_check.other_horizon_holders</b></td><td>다른 세션의 간섭 여부를 판정 전에 반드시 확인</td></tr></tbody></table></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir rel" title="관계·대조">↔</td><td><b>pg_stat_activity.backend_xmin</b></td><td>읽기 전용 READ COMMITTED는 문장이 끝나면 비고, REPEATABLE READ는 트랜잭션 내내 유지</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>pg_stat_activity.backend_xid</b></td><td>쓰기를 한 트랜잭션은 격리수준과 무관하게 xid를 보유</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>복제 슬롯·준비된 트랜잭션</b></td><td>판정 전에 다른 horizon 보유자가 없는지 확인</td></tr></tbody></table></div></div>
   </div>
   <div class="act"><div><b>즉시 완화</b><span>다른 holder를 배제한 뒤 xmin·xid 증거로 실제 차단 여부 판단</span></div><div><b>근본 조치</b><span>격리수준과 무관하게 장기 홀더를 관리, 타임아웃 영향 검토</span></div></div>
-  <p class="warn"><b>주의</b> 인스턴스 전역 MAX 값이라 다른 홀더가 A/B 비교를 오염시킨다. 결측이나 0은 권한·캐시 조건 확인 전에는 안전 신호가 아니다.</p>
+  <p class="warn"><b>주의</b> VACUUM은 가장 오래된 보유자를 기준으로 막히므로, 다른 세션이나 복제 슬롯이 있으면 특정 세션의 영향을 단정하기 어렵다.</p>
 </section>
 <section id="pg12" class="scn pg">
   <h3><span class="sid">PG12</span>논리 추정과 물리 실측 불일치<span class="lvl new">신규진단</span></h3>
@@ -163,8 +163,8 @@
       <div class="flow"><span>A · 회수 지연: 죽은 행이 공간 차지</span><i>→</i><span>B · VACUUM 후: 재사용 공간 확보</span></div></div>
     <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir rel" title="관계·대조">↔</td><td><b>pgstattuple.free_space / free_percent</b></td><td>VACUUM을 수행한 쪽만 재사용 가능 공간 증가</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>pgstattuple.dead_tuple_len / dead_tuple_percent</b></td><td>물리적으로 실측한 dead tuple 바이트량. VACUUM 미수행 쪽만 누적</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>pg_stat_user_tables.n_dead_tup (대조)</b></td><td>논리 추정치는 두 테이블이 비슷하게 보일 수 있음 (함정)</td></tr></tbody></table></div></div>
   </div>
-  <div class="act"><div><b>즉시 완화</b><span>확장 권한·후보 상위 5개·24시간 캐시 시각 확인 후 실측 비교</span></div><div><b>근본 조치</b><span>VACUUM 정책을 복원하고, 부풀음·디스크 반환은 별도 평가</span></div></div>
-  <p class="warn"><b>주의</b> pgstattuple은 전체 페이지를 스캔한다(상위 5개, 24시간 캐시). 일반 VACUUM 후 free_space 증가가 파일 반환을 뜻하지는 않는다.</p>
+  <div class="act"><div><b>즉시 완화</b><span>pgstattuple 확장으로 두 테이블을 실측 비교 (비업무 시간에)</span></div><div><b>근본 조치</b><span>VACUUM 정책을 복원하고, 부풀음·디스크 반환은 별도 평가</span></div></div>
+  <p class="warn"><b>주의</b> pgstattuple은 테이블 전체 페이지를 스캔한다. 일반 VACUUM 후 free_space 증가가 파일 반환을 뜻하지는 않는다.</p>
 </section>
 <section id="pg13" class="scn pg">
   <h3><span class="sid">PG13</span>인덱스 삭제 안전성 정적 점검<span class="lvl new">신규진단</span></h3>
@@ -172,10 +172,10 @@
   <div class="scn-grid">
     <div><h4>현장에서 생기는 상황</h4><ul><li>저장공간 정리를 위해 사용하지 않는 인덱스를 찾았는데 삭제해도 안전한지 확신이 없었다.</li><li>같은 정의의 인덱스 2개가 발견됐지만 어느 쪽이 원본이고 삭제 대상인지 코드만으로 알 수 없었다.</li></ul>
       <div class="flow"><span>보호 대상: PK·제약·복제 식별자</span><i>→</i><span>중복 후보: 동일 정의, 추가 검토</span><i>→</i><span>별도 검토: 부분 조건·사용 이력</span></div></div>
-    <div><h4>지표로 어떻게 구분하나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir rel" title="관계·대조">↔</td><td><b>pg_deep_index_drop_safety{verdict}</b></td><td>판정별 DB 전역 개수·바이트. 개별 이름은 없음</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>pg_deep_index_drop_scope.scope_skipped</b></td><td>5000개 가드 초과 시 1. 판정 결측은 안전이 아님</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>idx_scan (구간·리셋 참고)</b></td><td>0은 미사용 증명이 아닌 리뷰 단서</td></tr></tbody></table></div></div>
+    <div><h4>지표로 어떻게 구분하나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir rel" title="관계·대조">↔</td><td><b>pg_index (indisprimary·indisunique·indisreplident) / pg_constraint</b></td><td>PK·제약·복제 식별자가 쓰는 인덱스는 삭제 대상에서 제외</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>pg_indexes.indexdef 비교</b></td><td>같은 정의의 인덱스를 찾아 중복 후보로 분류</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>idx_scan (구간·리셋 참고)</b></td><td>0은 미사용 증명이 아닌 리뷰 단서</td></tr></tbody></table></div></div>
   </div>
   <div class="act"><div><b>확인 단계</b><span>제약·참조 무결성·중복 정의·사용 이력을 인덱스별로 확인</span></div><div><b>변경 검토</b><span>후보라도 앱 영향·잠금·롤백 계획 승인 후에만 삭제</span></div></div>
-  <p class="warn"><b>주의</b> 장애 부하 재현이 아닌 정적 안전성 점검이다. 후보 판정은 자동 삭제 허가가 아니며, 전역 합계는 대상 이름을 알려 주지 않는다.</p>
+  <p class="warn"><b>주의</b> 장애 부하 재현이 아닌 정적 안전성 점검이다. 후보 판정은 자동 삭제 허가가 아니다.</p>
 </section>
 <section id="pg14" class="scn pg">
   <h3><span class="sid">PG14</span>TOAST 전용 dead tuple 공백<span class="lvl new">신규진단</span></h3>
@@ -183,10 +183,10 @@
   <div class="scn-grid">
     <div><h4>현장에서 생기는 상황</h4><ul><li>대용량 TEXT 컬럼을 가진 테이블의 디스크 사용량이 늘어나는데 테이블 통계는 정상으로 보였다.</li><li>모니터링 도구가 '문제 없음'으로 보고했는데 실제로는 스토리지 용량 경고가 발생했다.</li></ul>
       <div class="flow"><span>부모 HEAP: 포인터만 보유</span><i>→</i><span>TOAST 보조 테이블: 큰 TEXT·JSONB 값을 청크로 저장</span></div></div>
-    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>toast_dead_tuples_max</b></td><td>pg_toast 스키마 전역에서 TOAST dead tuple 최대치를 직접 집계</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>toast_relations_dead_gt_10k</b></td><td>dead tuple 1만 초과 TOAST relation 수로 심각도 식별</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>pg_stat_user_tables.n_dead_tup (부모, 대조)</b></td><td>부모 테이블 뷰는 pg_toast 스키마를 제외해 '깨끗함'으로 오판 유도</td></tr></tbody></table></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>pg_stat_all_tables.n_dead_tup (schemaname = 'pg_toast')</b></td><td>TOAST 테이블의 dead tuple을 직접 확인</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>pg_class.reltoastrelid</b></td><td>부모 테이블과 TOAST 테이블을 연결</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>pg_stat_user_tables.n_dead_tup (부모, 대조)</b></td><td>부모 테이블 뷰는 pg_toast 스키마를 제외해 '깨끗함'으로 오판 유도</td></tr></tbody></table></div></div>
   </div>
   <div class="act"><div><b>즉시 완화</b><span>부모→TOAST 관계와 dead tuple 확인 후 TOAST 포함 VACUUM</span></div><div><b>근본 조치</b><span>TOAST autovacuum 설정과 제외 옵션을 별도 점검</span></div></div>
-  <p class="warn"><b>주의</b> 전역 TOAST 집계는 부모 테이블을 가리키지 않는다. PG14+의 PROCESS_TOAST FALSE는 이 사례의 재현 설정이며, 일반 VACUUM은 보통 TOAST도 처리한다.</p>
+  <p class="warn"><b>주의</b> pg_toast 스키마 통계는 부모 이름이 아닌 pg_toast_&lt;OID&gt;로 보이므로 reltoastrelid로 부모를 찾는다. PG14+의 PROCESS_TOAST FALSE는 이 사례의 재현 설정이며, 일반 VACUUM은 보통 TOAST도 처리한다.</p>
 </section>
 
   <p class="post-disclaimer">운영 참고용으로 정리한 글입니다. 지표 이름과 기본값은 엔진 버전과 환경(RDS, Aurora)에 따라 다르므로, 운영에 적용할 때는 공식 문서로 확인하세요.</p>

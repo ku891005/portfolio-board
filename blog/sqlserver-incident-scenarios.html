@@ -43,7 +43,7 @@
     <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>CPUUtilization</b></td><td>반복 스캔·정렬·해시 연산으로 CPU 사용률 상승</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>sys.dm_exec_query_stats total_worker_time</b></td><td>CPU 시간을 가장 많이 쓴 쿼리·계획이 상위로 올라옴</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>SOS_SCHEDULER_YIELD 대기</b></td><td>CPU를 기다리며 스케줄러를 양보하는 횟수 증가</td></tr></tbody></table></div></div>
   </div>
   <div class="act"><div><b>즉시 완화</b><span>Top CPU 쿼리와 실행 계획 확인, 배치 동시성 제한 또는 세션 중단</span></div><div><b>근본 조치</b><span>인덱스 설계·쿼리 재작성, MAXDOP와 Cost Threshold for Parallelism 점검</span></div></div>
-  <p class="warn"><b>주의</b> 병렬 계획이 원인이면 CXPACKET·CXCONSUMER 대기가 함께 늘어난다. MAXDOP를 무작정 1로 낮추면 다른 대형 쿼리가 느려질 수 있다.</p>
+  <p class="warn"><b>주의</b> 병렬 계획이 원인이면 CXPACKET 대기가 함께 늘어난다. MAXDOP를 무작정 1로 낮추면 다른 대형 쿼리가 느려질 수 있다.</p>
 </section>
 <section id="ss02" class="scn ms">
   <h3><span class="sid">SS02</span>파라미터 스니핑으로 인한 계획 회귀<span class="lvl plus">보완형</span></h3>
@@ -175,7 +175,7 @@
     <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir rel" title="관계·대조">↔</td><td><b>자동 증가 이벤트 (default trace / XE database_file_size_change)</b></td><td>증가 발생 시각·파일·소요 시간 확인</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>sys.dm_db_log_info 행 수 (VLF 수)</b></td><td>작은 증가 반복으로 VLF 수 증가</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>PREEMPTIVE_OS_WRITEFILEGATHER 대기</b></td><td>파일을 0으로 채우는 동안의 대기</td></tr></tbody></table></div></div>
   </div>
   <div class="act"><div><b>즉시 완화</b><span>피크 전에 파일을 수동으로 미리 증가</span></div><div><b>근본 조치</b><span>고정 크기(MB) 단위 증가 설정, 데이터 파일은 즉시 파일 초기화(IFI) 활성화, VLF가 많으면 로그 재구성</span></div></div>
-  <p class="warn"><b>주의</b> 퍼센트 단위 증가는 파일이 클수록 한 번에 크게 늘어난다. 로그 파일은 IFI 대상이 아니며, 2022부터 64MB 이하 로그 자동 증가만 예외적으로 혜택을 받는다.</p>
+  <p class="warn"><b>주의</b> 퍼센트 단위 증가는 파일이 클수록 한 번에 크게 늘어난다. 로그 파일은 IFI 대상이 아니며, 2022부터 64MB 이하 로그 자동 증가만 예외적으로 혜택을 받는다. 2014부터 VLF 생성 방식이 개선돼, 증가분이 현재 로그 크기의 1/8보다 작으면 VLF를 1개만 만든다. 그래도 작은 단위 증가가 잦으면 VLF가 수천 개까지 늘어 복구·복원 시간이 길어진다.</p>
 </section>
 <section id="ss14" class="scn ms">
   <h3><span class="sid">SS14</span>Query Store 읽기 전용 전환<span class="lvl new">신규진단</span></h3>

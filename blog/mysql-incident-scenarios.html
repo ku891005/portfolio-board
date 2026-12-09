@@ -150,7 +150,7 @@
   <div class="scn-grid">
     <div><h4>현장에서 생기는 상황</h4><ul><li>비인덱스 컬럼으로 단일 행만 갱신하는 UPDATE가 많은 행을 잠가 경합을 유발했다.</li><li>긴 트랜잭션 경고는 떴지만 실제 변경량과 잠금량의 격차가 원인 불명으로 남았다.</li></ul>
       <div class="flow"><span>UPDATE 1건 (검색 인덱스 없음)</span><i>→</i><span>변경 행보다 많은 검색 레코드 잠금</span><i>→</i><span>잠금 ↑ / 변경 ↔</span></div></div>
-    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>trx_rows_locked vs trx_rows_modified</b></td><td>잠금 수와 변경 수의 격차 자체가 인덱스 부재 신호</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>RowLockTime / 행 잠금 대기</b></td><td>긴 트랜잭션·대기 존재는 CloudWatch DI·확장 Exporter에도 보임</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>scan_overhead_locks (파생)</b></td><td>0에 가까우면 정상, 수만 단위면 인덱스 부재 의심</td></tr></tbody></table></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>trx_rows_locked vs trx_rows_modified</b></td><td>잠금 수와 변경 수의 격차 자체가 인덱스 부재 신호</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>RowLockTime / 행 잠금 대기</b></td><td>긴 트랜잭션·대기 존재는 CloudWatch DI·확장 Exporter에도 보임</td></tr></tbody></table></div></div>
   </div>
   <div class="act"><div><b>즉시 완화</b><span>해당 UPDATE 트랜잭션의 격리수준·실행 패턴 확인 후 필요 시 조기 커밋 유도</span></div><div><b>근본 조치</b><span>검색 컬럼(예: business_key)에 인덱스를 추가해 스캔 경로를 1건으로 좁힘</span></div></div>
   <p class="warn"><b>주의</b> 대기·긴 트랜잭션은 다른 지표로도 보이지만, 인덱스 부재가 원인인지 단순 경합인지는 이 비율 없이 구분되지 않는다.</p>
@@ -172,21 +172,21 @@
   <div class="scn-grid">
     <div><h4>현장에서 생기는 상황</h4><ul><li>배포 중 짧은 ALTER TABLE 한 줄 때문에 평범한 SELECT들이 줄줄이 멈췄다.</li><li>읽기 전용 쿼리인데도 DDL 뒤에서 대기하며 응답이 전혀 오지 않았다.</li></ul>
       <div class="flow"><span>긴 트랜잭션: MDL 보유</span><i>→</i><span>ALTER TABLE: EXCLUSIVE 대기</span><i>→</i><span>후속 SELECT: 대기열에 합류</span></div></div>
-    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>mysql_rt_metadata_lock_pending (pending_count)</b></td><td>PENDING 요청 수는 커스텀 쿼리로만 수집 (exporter에 수집기 없음)</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>Waiting for table metadata lock (세션 샘플)</b></td><td>Performance Insights 세션 샘플로 대기 자체는 보일 수 있음</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>mysql_std_mdl_contention_by_type (lock_type별)</b></td><td>PENDING 객체의 락 종류별 분포는 커스텀 고유</td></tr></tbody></table></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>performance_schema.metadata_locks (LOCK_STATUS='PENDING')</b></td><td>대기 중인 메타데이터 락 요청 수 증가</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>Waiting for table metadata lock (세션 샘플)</b></td><td>Performance Insights 세션 샘플로 대기 자체는 보일 수 있음</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>sys.schema_table_lock_waits</b></td><td>대기 세션과 락을 보유한 세션의 관계 확인</td></tr></tbody></table></div></div>
   </div>
   <div class="act"><div><b>즉시 완화</b><span>MDL 보유 트랜잭션 확인, 영향 검토 뒤 커밋 또는 DDL 중단</span></div><div><b>근본 조치</b><span>짧은 트랜잭션 유지, DDL 대기 시간 제한, 배포 시간 조정</span></div></div>
   <p class="warn"><b>주의</b> 온라인 DDL도 시작·종료 시 메타데이터 락을 요구할 수 있다. 대기열 객체·보유자 확인 후 조치한다.</p>
 </section>
 <section id="my14" class="scn my">
   <h3><span class="sid">MY14</span>연쇄 블로킹 구조 판정<span class="lvl new">신규진단</span></h3>
-  <p class="scn-sum">블로커가 동시에 대기자인 체인 구조는 그래프 집계로만 판정된다.</p>
+  <p class="scn-sum">블로커가 동시에 대기자인 체인 구조는 잠금 대기 관계를 이어 봐야 판정된다.</p>
   <div class="scn-grid">
     <div><h4>현장에서 생기는 상황</h4><ul><li>서로 무관해 보이는 두 테이블 갱신이 동시에 멈춰 영향 범위를 가늠하지 못했다.</li><li>한 세션만 풀면 끝날 줄 알았던 대기가 다른 세션까지 연쇄로 묶여 있었다.</li></ul>
       <div class="flow"><span>WAITER: 대기</span><i>→</i><span>MIDDLE: 보유 + 대기</span><i>→</i><span>ROOT: 잠금 보유</span></div></div>
-    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>RowLockTime / RowLockWaits</b></td><td>행 잠금 대기의 존재·시간·건수는 CloudWatch DI·PI·확장 Exporter에도 있음</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>mysql_rt_lock_wait_edges (chained_blockers)</b></td><td>블로커가 동시에 대기자인지(체인 깊이 ≥ 2)는 이 지표로만 판정</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>distinct_blockers / distinct_waiters</b></td><td>단순 대기 다건과 연쇄 블로킹을 구분하는 보조 지표</td></tr></tbody></table></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>RowLockTime / RowLockWaits</b></td><td>행 잠금 대기의 존재·시간·건수는 CloudWatch DI·PI·확장 Exporter에도 있음</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>sys.innodb_lock_waits (blocking_pid ↔ waiting_pid)</b></td><td>블로커가 다른 세션을 기다리는 대기자로도 나오면 연쇄 블로킹</td></tr></tbody></table></div></div>
   </div>
   <div class="act"><div><b>즉시 완화</b><span>체인의 뿌리(ROOT) 세션부터 COMMIT/ROLLBACK해 연쇄 전체를 해소</span></div><div><b>근본 조치</b><span>여러 테이블을 넘나드는 트랜잭션의 락 획득 순서를 표준화해 교차 의존 제거</span></div></div>
-  <p class="warn"><b>주의</b> edge_count만 보면 단순 대기와 연쇄 블로킹이 같아 보이므로 chained_blockers를 함께 봐야 영향 범위를 제대로 판단한다.</p>
+  <p class="warn"><b>주의</b> 대기 건수만 보면 단순 대기와 연쇄 블로킹이 같아 보이므로, 블로커가 다른 세션을 기다리고 있는지까지 이어 봐야 영향 범위를 제대로 판단한다.</p>
 </section>
 
   <p class="post-disclaimer">운영 참고용으로 정리한 글입니다. 지표 이름과 기본값은 엔진 버전과 환경(RDS, Aurora)에 따라 다르므로, 운영에 적용할 때는 공식 문서로 확인하세요.</p>
