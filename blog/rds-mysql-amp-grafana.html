@@ -6,8 +6,8 @@
 <link rel="icon" type="image/png" sizes="32x32" href="../assets/img/icon-32.png?v=20261209-2">
 <link rel="icon" type="image/png" sizes="192x192" href="../assets/img/icon-192.png?v=20261209-2">
 <link rel="apple-touch-icon" href="../assets/img/icon-180.png?v=20261209-2">
-<title>AMP와 Grafana로 performance_schema 수집하기 | 임구병 블로그</title>
-<meta name="description" content="RDS for MySQL의 performance_schema 지표를 mysqld_exporter로 수집해 Amazon Managed Service for Prometheus(AMP)에 쌓고, Grafana에서 CloudWatch 지표와 함께 보는 구성을 정리합니다.">
+<title>Amazon Managed Service for Prometheus와 Grafana로 performance_schema 수집하기 | 임구병 블로그</title>
+<meta name="description" content="RDS for MySQL의 performance_schema 지표를 mysqld_exporter로 수집해 Amazon Managed Service for Prometheus에 쌓고, Grafana에서 CloudWatch 지표와 함께 보는 구성을 정리합니다.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -27,9 +27,9 @@
 <main class="wrap">
 <article class="post">
   <header class="post-header">
-    <ul class="tags"><li>RDS for MySQL</li><li>AMP</li><li>Grafana</li><li>performance_schema</li><li>모니터링</li></ul>
-    <h1>AMP와 Grafana로 performance_schema 수집하기</h1>
-    <p class="lead">RDS for MySQL의 performance_schema 지표를 mysqld_exporter로 수집해 Amazon Managed Service for Prometheus(AMP)에 쌓고, Grafana에서 CloudWatch 지표와 함께 보는 구성을 2026년 10월 20일에 테스트한 내용입니다.</p>
+    <ul class="tags"><li>RDS for MySQL</li><li>Amazon Managed Service for Prometheus</li><li>Grafana</li><li>performance_schema</li><li>모니터링</li></ul>
+    <h1>Amazon Managed Service for Prometheus와 Grafana로 performance_schema 수집하기</h1>
+    <p class="lead">RDS for MySQL의 performance_schema 지표를 mysqld_exporter로 수집해 Amazon Managed Service for Prometheus에 쌓고, Grafana에서 CloudWatch 지표와 함께 보는 구성을 2026년 10월 20일에 테스트한 내용입니다.</p>
   </header>
 
   <nav class="post-toc" aria-label="목차"><b>목차</b><ol>
@@ -67,9 +67,9 @@
 
 <section id="b2">
   <h2>2. 구성</h2>
-  <p>EC2 한 대에 수집기와 Grafana를 올리고, 지표 저장은 AMP에 맡겼습니다.</p>
+  <p>EC2 한 대에 수집기와 Grafana를 올리고, 지표 저장은 Amazon Managed Service for Prometheus에 맡겼습니다.</p>
 
-  <div class="arch" role="img" aria-label="EC2의 mysqld_exporter가 RDS for MySQL에서 지표를 읽고, Prometheus가 수집해 AMP로 보내며, Grafana가 AMP와 CloudWatch를 함께 조회하는 구성">
+  <div class="arch" role="img" aria-label="EC2의 mysqld_exporter가 RDS for MySQL에서 지표를 읽고, Prometheus가 수집해 Amazon Managed Service for Prometheus로 보내며, Grafana가 Amazon Managed Service for Prometheus와 CloudWatch를 함께 조회하는 구성">
     <div class="arch-row">
       <div class="arch-node">RDS for MySQL<small>performance_schema</small></div>
     </div>
@@ -77,23 +77,23 @@
     <div class="arch-row">
       <div class="arch-node">mysqld_exporter<small>EC2 · :9104</small></div>
       <div class="arch-node">Prometheus<small>EC2 · 15초마다 수집</small></div>
-      <div class="arch-node writer">AMP<small>워크스페이스 · 지표 저장</small></div>
+      <div class="arch-node writer">Amazon Managed Service for Prometheus<small>워크스페이스 · 지표 저장</small></div>
     </div>
     <div class="arch-arrow">↓ Grafana가 두 곳을 함께 조회 ↓</div>
     <div class="arch-row">
-      <div class="arch-node writer">Grafana<small>EC2 · 1순위 AMP</small></div>
+      <div class="arch-node writer">Grafana<small>EC2 · 1순위 Amazon Managed Service for Prometheus</small></div>
       <div class="arch-node">CloudWatch<small>AWS/RDS · 2순위</small></div>
     </div>
-    <p class="arch-cap">Prometheus → AMP 전송과 Grafana → AMP 조회는 모두 EC2 IAM 역할(SigV4)로 인증</p>
+    <p class="arch-cap">Prometheus → Amazon Managed Service for Prometheus 전송과 Grafana → Amazon Managed Service for Prometheus 조회는 모두 EC2 IAM 역할(SigV4)로 인증</p>
   </div>
 
   <div class="tbl"><table>
     <thead><tr><th>구성 요소</th><th>위치</th><th>역할</th></tr></thead>
     <tbody>
       <tr><td>mysqld_exporter</td><td>EC2</td><td>RDS에 접속해 <code>performance_schema</code>, <code>SHOW GLOBAL STATUS</code> 등을 읽어 Prometheus 형식 지표로 노출</td></tr>
-      <tr><td>Prometheus</td><td>EC2</td><td>exporter를 일정 간격으로 수집해 <code>remote_write</code>로 AMP에 전송</td></tr>
-      <tr><td>AMP</td><td>AWS 관리형</td><td>지표 저장과 PromQL 조회. 저장소·고가용성을 직접 운영하지 않아도 됨</td></tr>
-      <tr><td>Grafana</td><td>EC2</td><td>AMP와 CloudWatch를 데이터 소스로 등록해 한 대시보드에서 조회</td></tr>
+      <tr><td>Prometheus</td><td>EC2</td><td>exporter를 일정 간격으로 수집해 <code>remote_write</code>로 Amazon Managed Service for Prometheus에 전송</td></tr>
+      <tr><td>Amazon Managed Service for Prometheus</td><td>AWS 관리형</td><td>지표 저장과 PromQL 조회. 저장소·고가용성을 직접 운영하지 않아도 됨</td></tr>
+      <tr><td>Grafana</td><td>EC2</td><td>Amazon Managed Service for Prometheus와 CloudWatch를 데이터 소스로 등록해 한 대시보드에서 조회</td></tr>
     </tbody>
   </table></div>
 </section>
@@ -134,7 +134,7 @@
   <h2>5. 사전 준비</h2>
   <ul>
     <li><b>performance_schema 켜기</b> — Database Insights(Performance Insights)를 쓰고 파라미터 그룹의 <code>performance_schema</code>가 기본값(Source: System default)이면 자동으로 관리됩니다. 직접 바꾼 경우 값을 1로 두고, 켜고 끌 때는 재부팅이 필요합니다.</li>
-    <li><b>EC2 IAM 역할</b> — <code>AmazonPrometheusRemoteWriteAccess</code>(AMP 전송), <code>AmazonPrometheusQueryAccess</code>(Grafana 조회), <code>CloudWatchReadOnlyAccess</code>(Grafana의 CloudWatch 조회)를 붙인 역할을 EC2에 연결</li>
+    <li><b>EC2 IAM 역할</b> — <code>AmazonPrometheusRemoteWriteAccess</code>(Amazon Managed Service for Prometheus 전송), <code>AmazonPrometheusQueryAccess</code>(Grafana 조회), <code>CloudWatchReadOnlyAccess</code>(Grafana의 CloudWatch 조회)를 붙인 역할을 EC2에 연결</li>
     <li><b>보안 그룹</b> — RDS 보안 그룹에서 EC2의 3306 접근 허용. Grafana(3000)는 접속할 IP만 허용</li>
     <li><b>exporter 계정</b> — 읽기 권한만 주고, 동시 접속 수를 제한</li>
   </ul>
@@ -144,8 +144,8 @@
   <h2>6. 설치</h2>
   <p>테스트 구성을 간단히 정리한 코드입니다. 엔드포인트, 워크스페이스 ID, IP, 버전은 환경에 맞게 바꿔야 합니다. EC2는 Amazon Linux 2023(x86_64) 기준이고, 설정 파일은 경로를 적어 둔 위치에 만들면 됩니다.</p>
 
-  <h3>6-1. AMP 워크스페이스 생성</h3>
-  <div class="code-block"><div class="code-head"><span class="lang">Bash</span></div><pre class="code"><code><span class="c1"># AMP 워크스페이스 생성 (서울 리전 예시)</span>
+  <h3>6-1. Amazon Managed Service for Prometheus 워크스페이스 생성</h3>
+  <div class="code-block"><div class="code-head"><span class="lang">Bash</span></div><pre class="code"><code><span class="c1"># Amazon Managed Service for Prometheus 워크스페이스 생성 (서울 리전 예시)</span>
 <span class="nf">aws</span><span class="w"> </span>amp<span class="w"> </span>create-workspace<span class="w"> </span>--alias<span class="w"> </span>rds-mysql-monitoring<span class="w"> </span>--region<span class="w"> </span>ap-northeast-2
 
 <span class="c1"># 워크스페이스 ID와 엔드포인트 확인</span>
@@ -202,8 +202,8 @@
 <span class="c1"># 수집 확인</span>
 <span class="nf">curl</span><span class="w"> </span>-s<span class="w"> </span>localhost:9104/metrics<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>mysql_perf_schema_events_waits_seconds_total<span class="w"> </span><span class="p">|</span><span class="w"> </span>head</code></pre></div>
 
-  <h3>6-4. Prometheus (AMP로 전송)</h3>
-  <p>Prometheus는 수집과 전송만 맡고, 오래 보관하는 일은 AMP가 합니다. <code>sigv4</code> 설정이 있으면 EC2 IAM 역할로 서명해 AMP에 보냅니다.</p>
+  <h3>6-4. Prometheus (Amazon Managed Service for Prometheus로 전송)</h3>
+  <p>Prometheus는 수집과 전송만 맡고, 오래 보관하는 일은 Amazon Managed Service for Prometheus가 합니다. <code>sigv4</code> 설정이 있으면 EC2 IAM 역할로 서명해 Amazon Managed Service for Prometheus에 보냅니다.</p>
   <div class="code-block"><div class="code-head"><span class="lang">Bash</span></div><pre class="code"><code><span class="nv">VER</span><span class="o">=</span><span class="m">3</span>.16.0
 <span class="nf">curl</span><span class="w"> </span>-LO<span class="w"> </span>https://github.com/prometheus/prometheus/releases/download/v<span class="si">${</span><span class="nv">VER</span><span class="si">}</span>/prometheus-<span class="si">${</span><span class="nv">VER</span><span class="si">}</span>.linux-amd64.tar.gz
 <span class="nf">tar</span><span class="w"> </span>xzf<span class="w"> </span>prometheus-<span class="si">${</span><span class="nv">VER</span><span class="si">}</span>.linux-amd64.tar.gz
@@ -230,7 +230,7 @@
 <span class="w">      </span><span class="nt">max_shards</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">200</span>
 <span class="w">      </span><span class="nt">capacity</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2500</span></code></pre></div>
   <div class="code-block"><div class="code-head"><span class="lang">systemd</span><span class="path">/etc/systemd/system/prometheus.service</span></div><pre class="code"><code><span class="k">[Unit]</span>
-<span class="na">Description</span><span class="o">=</span><span class="s">Prometheus (remote_write to AMP)</span>
+<span class="na">Description</span><span class="o">=</span><span class="s">Prometheus (remote_write to Amazon Managed Service for Prometheus)</span>
 <span class="na">After</span><span class="o">=</span><span class="s">network-online.target</span>
 
 <span class="k">[Service]</span>
@@ -246,7 +246,7 @@
   <div class="code-block"><div class="code-head"><span class="lang">Bash</span></div><pre class="code"><code><span class="nf">sudo</span><span class="w"> </span><span class="nf">systemctl</span><span class="w"> </span>daemon-reload
 <span class="nf">sudo</span><span class="w"> </span><span class="nf">systemctl</span><span class="w"> </span><span class="nb">enable</span><span class="w"> </span>--now<span class="w"> </span>prometheus</code></pre></div>
 
-  <h3>6-5. Grafana (AMP + CloudWatch)</h3>
+  <h3>6-5. Grafana (Amazon Managed Service for Prometheus + CloudWatch)</h3>
   <div class="code-block"><div class="code-head"><span class="lang">INI</span><span class="path">/etc/yum.repos.d/grafana.repo</span></div><pre class="code"><code><span class="k">[grafana]</span>
 <span class="na">name</span><span class="o">=</span><span class="s">grafana</span>
 <span class="na">baseurl</span><span class="o">=</span><span class="s">https://rpm.grafana.com</span>
@@ -260,7 +260,7 @@
 <span class="nf">sudo</span><span class="w"> </span><span class="nf">grafana</span><span class="w"> </span>cli<span class="w"> </span>plugins<span class="w"> </span>install<span class="w"> </span>grafana-amazonprometheus-datasource</code></pre></div>
   <div class="code-block"><div class="code-head"><span class="lang">YAML</span><span class="path">/etc/grafana/provisioning/datasources/aws.yaml</span></div><pre class="code"><code><span class="nt">apiVersion</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
 <span class="nt">datasources</span><span class="p">:</span>
-<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">AMP</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Amazon Managed Service for Prometheus</span>
 <span class="w">    </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">grafana-amazonprometheus-datasource</span>
 <span class="w">    </span><span class="nt">access</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">proxy</span>
 <span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://aps-workspaces.ap-northeast-2.amazonaws.com/workspaces/ws-xxxxxxxx</span>
@@ -279,7 +279,7 @@
 
 <section id="b7">
   <h2>7. 대시보드 패널 구성</h2>
-  <p>위쪽에는 CloudWatch 리소스 패널(CPU, 메모리, 디스크, 네트워크)을, 아래쪽에는 AMP 대기 패널을 두고 같은 시간 범위로 맞춰 봅니다. Database Insights에서 부하가 컸던 시간대를 고른 뒤, 그 구간에 어떤 대기가 늘었는지 확인하는 흐름입니다.</p>
+  <p>위쪽에는 CloudWatch 리소스 패널(CPU, 메모리, 디스크, 네트워크)을, 아래쪽에는 Amazon Managed Service for Prometheus 대기 패널을 두고 같은 시간 범위로 맞춰 봅니다. Database Insights에서 부하가 컸던 시간대를 고른 뒤, 그 구간에 어떤 대기가 늘었는지 확인하는 흐름입니다.</p>
   <div class="code-block"><div class="code-head"><span class="lang">PromQL</span></div><pre class="code"><code><span class="c1"># 대기 이벤트별 초당 대기 시간 Top 10 (idle 제외)</span>
 <span class="k">topk</span><span class="o">(</span><span class="mi">10</span><span class="p">,</span><span class="w"> </span><span class="kr">rate</span><span class="o">(</span><span class="nv">mysql_perf_schema_events_waits_seconds_total</span><span class="p">{</span><span class="nl">event_name</span><span class="o">!=</span><span class="p">"</span><span class="s">idle</span><span class="p">"}[</span><span class="s">5m</span><span class="p">]</span><span class="o">))</span>
 
@@ -305,7 +305,7 @@
   <h2>8. 운영할 때 주의할 점</h2>
   <ul>
     <li><b>수집 부하</b> — exporter는 수집할 때마다 RDS에 쿼리를 보냅니다. 수집 간격을 너무 짧게 잡지 말고, exporter 계정의 동시 접속 수를 제한합니다.</li>
-    <li><b>지표 개수(카디널리티)</b> — 쿼리 다이제스트, 테이블별 지표는 라벨 조합이 많아 시계열 수가 빠르게 늘어납니다. AMP는 수집한 샘플 수에 따라 비용이 나오므로, 필요한 수집기만 켜고 <code>--collect.perf_schema.eventsstatements.limit</code> 같은 옵션으로 개수를 제한합니다.</li>
+    <li><b>지표 개수(카디널리티)</b> — 쿼리 다이제스트, 테이블별 지표는 라벨 조합이 많아 시계열 수가 빠르게 늘어납니다. Amazon Managed Service for Prometheus는 수집한 샘플 수에 따라 비용이 나오므로, 필요한 수집기만 켜고 <code>--collect.perf_schema.eventsstatements.limit</code> 같은 옵션으로 개수를 제한합니다.</li>
     <li><b>재시작 시 초기화</b> — 인스턴스를 재부팅하거나 장애 조치가 일어나면 누적값이 0부터 다시 시작합니다. <code>rate()</code>는 이 초기화를 감안해 계산합니다.</li>
     <li><b>instrument 설정</b> — 수집하려는 대기 이벤트의 instrument가 꺼져 있으면 값이 쌓이지 않습니다. <code>setup_instruments</code>에서 먼저 확인합니다.</li>
     <li><b>접속 정보 관리</b> — exporter 비밀번호 파일은 권한을 600으로 두고, 운영 환경에서는 Secrets Manager 등으로 관리하는 방안을 검토합니다.</li>
@@ -317,7 +317,7 @@
   <ul>
     <li>CloudWatch는 인스턴스 리소스, Database Insights는 쿼리 레벨 부하를 보여 주지만, performance_schema에만 있는 대기 정보는 따로 수집해야 시간대별로 볼 수 있습니다.</li>
     <li>Exporter는 오픈소스라 필요한 지표를 골라 쓰고 커스텀 쿼리로 넓힐 수 있어, 상용 도구에 가까운 모니터링을 직접 구성할 수 있습니다.</li>
-    <li>EC2에 mysqld_exporter·Prometheus·Grafana를 두고 지표는 AMP에 저장하면, 저장소를 직접 운영하지 않고도 PromQL로 대기 추이를 볼 수 있습니다.</li>
+    <li>EC2에 mysqld_exporter·Prometheus·Grafana를 두고 지표는 Amazon Managed Service for Prometheus에 저장하면, 저장소를 직접 운영하지 않고도 PromQL로 대기 추이를 볼 수 있습니다.</li>
     <li>지표는 <b>추출기가 1순위</b>, 추출기가 줄 수 없는 CPU 같은 OS 수준 지표만 <b>CloudWatch가 2순위</b>입니다.</li>
     <li>누적값은 <code>rate()</code>로 보고, 수집 부하와 지표 개수를 함께 관리해야 합니다.</li>
   </ul>
