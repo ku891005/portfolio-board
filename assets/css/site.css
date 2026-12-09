@@ -215,3 +215,9 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 .post .legend-line { font-size: .85rem; color: var(--muted); margin: 10px 0 0; line-height: 2; }
 .post table.opt td:first-child { width: 24%; color: var(--ink); }
 .post table.opt td:nth-child(2) { width: 90px; }
+
+/* ---------- 간단 확인 표 (블로그 글) ---------- */
+.post table.chk, .post table.pri { min-width: 0; }
+.post table.chk td:first-child { width: 84px; white-space: nowrap; }
+.post table.chk td:nth-child(2) { width: 36%; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.post table.pri td:first-child { width: 30%; }
