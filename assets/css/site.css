@@ -248,6 +248,6 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 .dl-card span { display: block; font-size: .9rem; margin: 2px 0 6px; }
 .dl-card small { display: block; color: var(--muted); font-size: .78rem; overflow-wrap: anywhere; }
 @media (max-width: 760px) { .dl-cards { grid-template-columns: 1fr; } }
-.post details.sql table.chk td:nth-child(2) { width: 30%; }
-.post details.sql table.chk td:nth-child(3) { width: 32%; }
-.post details.sql table.chk td:nth-child(4) { width: 26%; }
+.post table.chk4 td:nth-child(2) { width: 30%; }
+.post table.chk4 td:nth-child(3) { width: 32%; }
+.post table.chk4 td:nth-child(4) { width: 26%; }
