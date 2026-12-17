@@ -30,6 +30,7 @@
     <ul class="tags"><li>PostgreSQL</li><li>장애 대응</li><li>모니터링</li></ul>
     <h1>PostgreSQL 장애 상황과 조치</h1>
     <p class="lead">운영 중 자주 만나는 PostgreSQL 장애 현상을 정리한 문서입니다.</p>
+    <span class="post-meta"><time datetime="2026-10-06">2026.10.06</time></span>
   </header>
 
   <nav class="post-toc" aria-label="목차"><b>목차</b><ol><li><a href="#pg01">PG01 인덱스 부재 CPU 폭주</a></li><li><a href="#pg02">PG02 연결 포화로 신규 접속 거부</a></li><li><a href="#pg03">PG03 XID 소비와 wraparound 경고</a></li><li><a href="#pg04">PG04 대량 WAL과 리플리카 지연</a></li><li><a href="#pg05">PG05 캐시 초과로 히트율 급락</a></li><li><a href="#pg06">PG06 순차 스캔 급증과 인덱스 공백</a></li><li><a href="#pg07">PG07 락 대기 체인 블로킹</a></li><li><a href="#pg08">PG08 상호 교차 잠금 데드락</a></li><li><a href="#pg09">PG09 추정 dead tuple 적체</a></li><li><a href="#pg10">PG10 idle 트랜잭션의 horizon 고정</a></li><li><a href="#pg11">PG11 격리수준별 horizon 차단 비교</a></li><li><a href="#pg12">PG12 논리 추정과 물리 실측 불일치</a></li><li><a href="#pg13">PG13 인덱스 삭제 안전성 정적 점검</a></li><li><a href="#pg14">PG14 TOAST 전용 dead tuple 공백</a></li></ol></nav>
