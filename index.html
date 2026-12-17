@@ -93,7 +93,7 @@ tr.grp td { border-top: 2px solid var(--line); }
 }
 .recent .post-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .recent .post-card h3 { font-size: 1.02rem; }
-.recent .post-card p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.recent .post-card p { display: none; }
 .recent .more a { font-weight: 600; text-decoration: none; }
 .recent .more a:hover { text-decoration: underline; }
 @media (max-width: 760px) { .recent .post-cards { grid-template-columns: 1fr; } }
@@ -187,7 +187,7 @@ tr.grp td { border-top: 2px solid var(--line); }
 </section>
 
 <section class="recent" aria-labelledby="t-recent">
-  <h2 id="t-recent">최근 블로그 글 <small>데이터베이스를 운영하며 정리한 글</small></h2>
+  <h2 id="t-recent">블로그 <small>데이터베이스를 운영하며 정리한 글</small></h2>
   <div class="post-cards" id="recent-posts">
     <a class="post-card" href="blog/aws-migration-assessment.html">
       <span class="post-meta"><time datetime="2026-12-08">2026.12.08</time></span>
