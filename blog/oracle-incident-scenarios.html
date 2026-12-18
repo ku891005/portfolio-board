@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" sizes="32x32" href="../assets/img/icon-32.png?v=20261209-2">
+<link rel="icon" type="image/png" sizes="192x192" href="../assets/img/icon-192.png?v=20261209-2">
+<link rel="apple-touch-icon" href="../assets/img/icon-180.png?v=20261209-2">
+<title>Oracle 장애 상황과 조치 | 임구병 블로그</title>
+<meta name="description" content="Oracle 장애 시나리오 14개를 상황, 지표, 조치, 주의점 순서로 정리한 문서">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/site.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="../">임구병<small>DBA</small></a>
+    <nav class="site-nav" aria-label="주 메뉴">
+      <a href="../">포트폴리오</a>
+      <a href="./" aria-current="page">블로그</a>
+      <a href="https://ku891005.github.io/aws-price-board/">AWS 비용 추출</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+<article class="post">
+  <header class="post-header">
+    <ul class="tags"><li>Oracle</li><li>장애 대응</li><li>모니터링</li></ul>
+    <h1>Oracle 장애 상황과 조치</h1>
+    <p class="lead">운영 중 자주 만나는 Oracle 장애 현상을 정리한 문서입니다.</p>
+    <span class="post-meta"><time datetime="2026-08-20">2026.08.20</time></span>
+  </header>
+
+  <nav class="post-toc" aria-label="목차"><b>목차</b><ol><li><a href="#or01">OR01 테이블스페이스 공간 부족 (ORA-01653)</a></li><li><a href="#or02">OR02 아카이브 영역 가득 참 (ORA-00257)</a></li><li><a href="#or03">OR03 ORA-01555 snapshot too old</a></li><li><a href="#or04">OR04 언두 테이블스페이스 부족 (ORA-30036)</a></li><li><a href="#or05">OR05 TEMP 공간 부족 (ORA-01652)</a></li><li><a href="#or06">OR06 행 잠금 경합 (enq: TX - row lock contention)</a></li><li><a href="#or07">OR07 하드 파스 과다 (바인드 변수 미사용)</a></li><li><a href="#or08">OR08 실행 계획 변경으로 인한 성능 저하</a></li><li><a href="#or09">OR09 프로세스 한계 도달 (ORA-00020)</a></li><li><a href="#or10">OR10 리두 로그 전환 대기 (Checkpoint not complete)</a></li><li><a href="#or11">OR11 공유 풀 메모리 부족 (ORA-04031)</a></li><li><a href="#or12">OR12 PGA 한도 초과 (ORA-04036)</a></li><li><a href="#or13">OR13 인덱스 UNUSABLE (ORA-01502)</a></li><li><a href="#or14">OR14 Data Guard 적용 지연</a></li></ol></nav>
+
+<section id="or01" class="scn or">
+  <h3><span class="sid">OR01</span>테이블스페이스 공간 부족 (ORA-01653)<span class="lvl base">기본</span></h3>
+  <p class="scn-sum">데이터 파일이 최대 크기에 도달하거나 자동 증가가 꺼져 있어 테이블·인덱스가 더 이상 익스텐트를 할당받지 못한다.</p>
+  <div class="scn-grid">
+    <div><h4>현장에서 생기는 상황</h4><ul><li>야간 적재 배치가 ORA-01653(테이블)·ORA-01654(인덱스) 오류로 중간에 실패했다.</li><li>특정 테이블스페이스만 사용률이 99%에 머물러 있었는데 알람 기준이 데이터 파일 현재 크기 기준이라 놓쳤다.</li></ul>
+      <div class="flow"><span>대량 INSERT·인덱스 생성</span><i>→</i><span>익스텐트 할당 요청</span><i>→</i><span>MAXSIZE 도달 또는 AUTOEXTEND OFF → 오류</span></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>DBA_TABLESPACE_USAGE_METRICS USED_PERCENT</b></td><td>자동 증가 최대 크기까지 포함한 기준의 사용률이 100%에 근접</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>DBA_DATA_FILES AUTOEXTENSIBLE · MAXBYTES</b></td><td>자동 증가 여부와 파일별 최대 크기 확인 (일반 테이블스페이스 파일은 8KB 블록 기준 최대 32GB)</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>알럿 로그 ORA-1653 / ORA-1654</b></td><td>어느 세그먼트가 어느 테이블스페이스에서 공간을 못 얻었는지 기록</td></tr></tbody></table></div></div>
+  </div>
+  <div class="act"><div><b>즉시 완화</b><span>데이터 파일 추가(ALTER TABLESPACE … ADD DATAFILE) 또는 RESIZE, 자동 증가 켜기</span></div><div><b>근본 조치</b><span>사용률 알람을 최대 크기 기준(USED_PERCENT)으로 변경, 증가 추이 기반 용량 계획, 필요하면 BIGFILE 테이블스페이스 검토</span></div></div>
+  <p class="warn"><b>주의</b> ASM이나 파일 시스템 자체의 여유 공간도 함께 확인한다. 데이터 파일을 늘려도 디스크가 없으면 같은 오류가 반복된다.</p>
+</section>
+<section id="or02" class="scn or">
+  <h3><span class="sid">OR02</span>아카이브 영역 가득 참 (ORA-00257)<span class="lvl base">기본</span></h3>
+  <p class="scn-sum">FRA(빠른 복구 영역)나 아카이브 경로가 가득 차 아카이버가 멈추고, 로그 전환이 막혀 DB 전체가 사실상 정지한다.</p>
+  <div class="scn-grid">
+    <div><h4>현장에서 생기는 상황</h4><ul><li>모든 세션이 갑자기 멈추고 신규 접속에서 ORA-00257 오류가 났다.</li><li>RMAN 백업 작업이 며칠 실패한 사이 아카이브 로그가 지워지지 않고 쌓여 있었다.</li></ul>
+      <div class="flow"><span>아카이브 로그 생성 계속</span><i>→</i><span>FRA 사용량이 db_recovery_file_dest_size 도달</span><i>→</i><span>아카이버 정지 → 로그 전환 대기 → DML 정지</span></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>V$RECOVERY_FILE_DEST SPACE_USED / SPACE_LIMIT</b></td><td>FRA 사용량이 한도에 도달, SPACE_RECLAIMABLE이 0에 가까움</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>V$RECOVERY_AREA_USAGE</b></td><td>아카이브 로그·백업 조각·플래시백 로그 중 무엇이 공간을 차지하는지 비율로 확인</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>알럿 로그 ORA-19815 / ORA-19809</b></td><td>FRA 사용률 경고와 한도 초과 오류</td></tr></tbody></table></div></div>
+  </div>
+  <div class="act"><div><b>즉시 완화</b><span>RMAN으로 백업된 아카이브 로그 삭제(DELETE ARCHIVELOG … BACKED UP 1 TIMES TO DEVICE TYPE …) 또는 db_recovery_file_dest_size 일시 상향</span></div><div><b>근본 조치</b><span>아카이브 백업 주기와 삭제 정책(ARCHIVELOG DELETION POLICY) 정비, 백업 실패 알람, 로그 생성량 기반 FRA 크기 산정</span></div></div>
+  <p class="warn"><b>주의</b> OS 명령으로 아카이브 파일을 직접 지우면 컨트롤 파일 기록과 어긋난다. RMAN으로 지우거나, 지운 뒤 CROSSCHECK와 DELETE EXPIRED로 정리한다. Data Guard 구성이면 스탠바이에 아직 전송·적용되지 않은 로그는 지우지 않는다.</p>
+</section>
+<section id="or03" class="scn or">
+  <h3><span class="sid">OR03</span>ORA-01555 snapshot too old<span class="lvl base">기본</span></h3>
+  <p class="scn-sum">장시간 조회가 읽기 일관성을 위해 필요로 하는 언두가 이미 덮어써져, 쿼리가 중간에 실패한다.</p>
+  <div class="scn-grid">
+    <div><h4>현장에서 생기는 상황</h4><ul><li>몇 시간짜리 리포트·추출 쿼리가 끝나기 직전에 ORA-01555로 실패했다.</li><li>같은 시간대에 대량 UPDATE 배치가 돌면서 언두가 빠르게 재사용됐다.</li></ul>
+      <div class="flow"><span>장시간 쿼리 시작 시점 기준으로 읽기</span><i>→</i><span>다른 세션의 커밋된 언두가 재사용됨</span><i>→</i><span>과거 버전 재구성 실패 → ORA-01555</span></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>V$UNDOSTAT MAXQUERYLEN</b></td><td>구간 내 가장 긴 쿼리 수행 시간(초)이 언두 보존 시간보다 김</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>V$UNDOSTAT SSOLDERRCNT</b></td><td>ORA-01555 발생 횟수 증가</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>TUNED_UNDORETENTION vs undo_retention</b></td><td>실제로 확보된 보존 시간이 필요한 쿼리 시간보다 짧은지 비교</td></tr></tbody></table></div></div>
+  </div>
+  <div class="act"><div><b>즉시 완화</b><span>실패한 쿼리를 대량 DML이 없는 시간대에 재실행하거나 범위를 나눠 실행</span></div><div><b>근본 조치</b><span>언두 테이블스페이스 확장, undo_retention을 최장 쿼리 기준으로 상향, 필요 시 RETENTION GUARANTEE 검토, 커서를 연 채 루프 안에서 자주 커밋하는 패턴 제거</span></div></div>
+  <p class="warn"><b>주의</b> RETENTION GUARANTEE를 켜면 보존 기간 안의 언두를 덮어쓰지 않는 대신, 언두가 부족할 때 DML이 ORA-30036으로 실패할 수 있다.</p>
+</section>
+<section id="or04" class="scn or">
+  <h3><span class="sid">OR04</span>언두 테이블스페이스 부족 (ORA-30036)<span class="lvl plus">보완형</span></h3>
+  <p class="scn-sum">대용량 트랜잭션이나 보존 중인 언두 때문에 새 언두를 할당받지 못해 DML이 실패한다.</p>
+  <div class="scn-grid">
+    <div><h4>현장에서 생기는 상황</h4><ul><li>대량 DELETE 배치가 ORA-30036으로 실패하고 롤백이 길게 이어졌다.</li><li>언두 사용률이 늘 90% 이상으로 보이는데 실제로 문제가 되는지 판단이 어려웠다.</li></ul>
+      <div class="flow"><span>대량 DML이 언두를 계속 할당</span><i>→</i><span>ACTIVE·UNEXPIRED 익스텐트가 공간 차지</span><i>→</i><span>새 익스텐트 할당 실패 → ORA-30036</span></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>DBA_UNDO_EXTENTS STATUS별 크기</b></td><td>ACTIVE(진행 중 트랜잭션)·UNEXPIRED(보존 중)·EXPIRED(재사용 가능) 분포 확인</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>V$UNDOSTAT NOSPACEERRCNT</b></td><td>언두 공간 부족 오류 횟수 증가</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>V$TRANSACTION USED_UBLK</b></td><td>언두 블록을 가장 많이 쓰는 트랜잭션과 세션 특정</td></tr></tbody></table></div></div>
+  </div>
+  <div class="act"><div><b>즉시 완화</b><span>언두 데이터 파일 추가·확장, 원인 트랜잭션 확인 후 분할 실행 유도</span></div><div><b>근본 조치</b><span>대량 DML을 커밋 단위로 분할, 언두 크기를 최대 트랜잭션과 보존 시간 기준으로 산정</span></div></div>
+  <p class="warn"><b>주의</b> 언두는 EXPIRED 익스텐트를 재사용하기 때문에 사용률이 높게 보이는 것은 정상이다. 판단 기준은 사용률이 아니라 ACTIVE 크기와 NOSPACEERRCNT다.</p>
+</section>
+<section id="or05" class="scn or">
+  <h3><span class="sid">OR05</span>TEMP 공간 부족 (ORA-01652)<span class="lvl base">기본</span></h3>
+  <p class="scn-sum">대형 정렬·해시 조인이 메모리를 넘쳐 TEMP로 내려가면서 임시 테이블스페이스가 바닥난다.</p>
+  <div class="scn-grid">
+    <div><h4>현장에서 생기는 상황</h4><ul><li>월말 집계 쿼리가 ORA-01652(unable to extend temp segment)로 실패했다.</li><li>한 세션이 TEMP 대부분을 점유해 다른 세션의 정렬까지 실패했다.</li></ul>
+      <div class="flow"><span>대량 정렬·해시 조인·인덱스 생성</span><i>→</i><span>PGA 작업 영역 초과 → TEMP 사용</span><i>→</i><span>TEMP 할당 실패 → ORA-01652</span></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>V$TEMPSEG_USAGE BLOCKS</b></td><td>세션·SQL_ID별 TEMP 사용량, 상위 점유 세션 특정</td></tr><tr><td class="dir down" title="감소">↓</td><td><b>DBA_TEMP_FREE_SPACE FREE_SPACE</b></td><td>임시 테이블스페이스 여유 공간 감소</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>V$SQL_WORKAREA_ACTIVE</b></td><td>정렬·해시 작업 영역의 원패스·멀티패스 실행 증가</td></tr></tbody></table></div></div>
+  </div>
+  <div class="act"><div><b>즉시 완화</b><span>TEMP 파일 추가 또는 과다 점유 세션 정리</span></div><div><b>근본 조치</b><span>실행 계획 개선(불필요한 정렬·해시 제거), pga_aggregate_target 검토, 대형 배치는 전용 임시 테이블스페이스로 분리</span></div></div>
+  <p class="warn"><b>주의</b> TEMP 파일은 자동 증가로 한 번 커지면 잘 줄지 않는다. 장애 대응 후 크기를 줄일 때는 ALTER TABLESPACE … SHRINK SPACE를 사용한다.</p>
+</section>
+<section id="or06" class="scn or">
+  <h3><span class="sid">OR06</span>행 잠금 경합 (enq: TX - row lock contention)<span class="lvl base">기본</span></h3>
+  <p class="scn-sum">커밋되지 않은 트랜잭션이 잡은 행을 다른 세션이 수정하려고 기다리며 줄줄이 대기한다.</p>
+  <div class="scn-grid">
+    <div><h4>현장에서 생기는 상황</h4><ul><li>주문 처리 화면이 멈추고 같은 시간대 세션 수가 급증했다.</li><li>개발자가 SQL 도구에서 UPDATE 후 커밋하지 않은 채 자리를 비웠다.</li></ul>
+      <div class="flow"><span>세션 A: UPDATE 후 미커밋</span><i>→</i><span>세션 B·C: 같은 행 수정 시도</span><i>→</i><span>enq: TX - row lock contention 대기 누적</span></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir rel" title="관계·대조">↔</td><td><b>V$SESSION BLOCKING_SESSION</b></td><td>누가 누구를 막는지와 맨 앞 블로커 세션 특정</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>V$SESSION EVENT = 'enq: TX - row lock contention'</b></td><td>잠금 대기 세션 수와 SECONDS_IN_WAIT 증가</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>ROW_WAIT_OBJ# · ROW_WAIT_ROW#</b></td><td>대기 중인 오브젝트와 행 위치 확인</td></tr></tbody></table></div></div>
+  </div>
+  <div class="act"><div><b>즉시 완화</b><span>블로커 세션의 SQL과 사용자 확인 후 커밋 유도, 불가하면 ALTER SYSTEM KILL SESSION</span></div><div><b>근본 조치</b><span>트랜잭션 범위 축소, 외래 키 컬럼 인덱스 생성(인덱스가 없으면 부모 행 삭제·키 수정 때 자식 테이블 전체가 잠김), 수동 작업 커밋 규칙 마련</span></div></div>
+  <p class="warn"><b>주의</b> KILL한 세션은 롤백이 끝날 때까지 잠금을 유지한다. 서로 순서를 엇갈려 잠그면 ORA-00060(데드락)이 나며, 이때는 알럿 로그와 트레이스 파일에서 관련 SQL을 확인한다.</p>
+</section>
+<section id="or07" class="scn or">
+  <h3><span class="sid">OR07</span>하드 파스 과다 (바인드 변수 미사용)<span class="lvl plus">보완형</span></h3>
+  <p class="scn-sum">리터럴 SQL이 매번 새로 파싱되며 공유 풀과 라이브러리 캐시 경합으로 CPU가 소모된다.</p>
+  <div class="scn-grid">
+    <div><h4>현장에서 생기는 상황</h4><ul><li>CPU 사용률이 높은데 특정 무거운 SQL은 보이지 않았다.</li><li>신규 기능 배포 후 WHERE 조건 값만 다른 SQL이 수만 개 공유 풀에 쌓였다.</li></ul>
+      <div class="flow"><span>값을 문자열로 붙인 SQL 실행</span><i>→</i><span>SQL 텍스트가 달라 매번 하드 파스</span><i>→</i><span>공유 풀·라이브러리 캐시 경합</span></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>V$SYSSTAT 'parse count (hard)'</b></td><td>초당 하드 파스 횟수 증가</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>V$SQLAREA FORCE_MATCHING_SIGNATURE</b></td><td>같은 시그니처로 묶이는 SQL 수가 많으면 리터럴 SQL</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>library cache: mutex X · latch: shared pool 대기</b></td><td>파싱 경합 관련 대기 증가</td></tr></tbody></table></div></div>
+  </div>
+  <div class="act"><div><b>즉시 완화</b><span>원인 SQL 확인 후 애플리케이션 배포 롤백 검토, 임시로 cursor_sharing = FORCE 적용 검토</span></div><div><b>근본 조치</b><span>애플리케이션에서 바인드 변수 사용, 공유 풀 크기 점검</span></div></div>
+  <p class="warn"><b>주의</b> cursor_sharing = FORCE는 리터럴을 시스템 바인드로 바꿔 파싱은 줄지만, 값 분포가 치우친 컬럼에서는 실행 계획이 나빠질 수 있다. 근본 해결은 바인드 변수 적용이다.</p>
+</section>
+<section id="or08" class="scn or">
+  <h3><span class="sid">OR08</span>실행 계획 변경으로 인한 성능 저하<span class="lvl plus">보완형</span></h3>
+  <p class="scn-sum">통계 갱신이나 바인드 값 변화로 같은 SQL의 실행 계획이 바뀌며 수행 시간이 급격히 늘어난다.</p>
+  <div class="scn-grid">
+    <div><h4>현장에서 생기는 상황</h4><ul><li>주말 통계 수집 이후 월요일 아침부터 특정 화면이 수십 배 느려졌다.</li><li>같은 SQL_ID인데 어떤 날은 빠르고 어떤 날은 느리다.</li></ul>
+      <div class="flow"><span>통계 갱신·바인드 값 변화</span><i>→</i><span>옵티마이저가 다른 계획 선택</span><i>→</i><span>비효율 계획으로 대량 I/O</span></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir rel" title="관계·대조">↔</td><td><b>V$SQL 같은 SQL_ID의 PLAN_HASH_VALUE</b></td><td>계획이 여러 개인지, 바뀐 시점과 계획별 성능 비교</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>해당 SQL의 BUFFER_GETS / EXECUTIONS</b></td><td>실행당 논리 읽기와 수행 시간 증가</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>DBA_TAB_STATISTICS LAST_ANALYZED · STALE_STATS</b></td><td>통계가 바뀐 시점이나 오래된 통계 여부 확인</td></tr></tbody></table></div></div>
+  </div>
+  <div class="act"><div><b>즉시 완화</b><span>이전 통계 복원(DBMS_STATS.RESTORE_TABLE_STATS) 또는 SQL Plan Baseline으로 좋은 계획 고정</span></div><div><b>근본 조치</b><span>통계 수집 정책 점검, 값 분포가 치우친 컬럼 히스토그램 관리, 주요 SQL 계획 고정(SPM)</span></div></div>
+  <p class="warn"><b>주의</b> 통계 이력은 기본 31일만 보관된다. AWR(DBA_HIST_SQLSTAT)로 과거 계획을 비교하려면 Diagnostics Pack 라이선스가 필요하다.</p>
+</section>
+<section id="or09" class="scn or">
+  <h3><span class="sid">OR09</span>프로세스 한계 도달 (ORA-00020)<span class="lvl base">기본</span></h3>
+  <p class="scn-sum">접속 수가 processes 파라미터 한도에 도달해 신규 접속이 모두 거부된다.</p>
+  <div class="scn-grid">
+    <div><h4>현장에서 생기는 상황</h4><ul><li>애플리케이션 서버를 증설한 뒤 피크 시간에 접속 오류가 쏟아졌다.</li><li>DB 응답 지연으로 커넥션 풀이 커넥션을 계속 늘리면서 한도를 넘었다.</li></ul>
+      <div class="flow"><span>커넥션 풀 증가·접속 누수</span><i>→</i><span>processes 한도 도달</span><i>→</i><span>신규 접속 ORA-00020 거부</span></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>V$RESOURCE_LIMIT processes CURRENT_UTILIZATION</b></td><td>현재 프로세스 수가 LIMIT_VALUE에 근접</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>V$RESOURCE_LIMIT MAX_UTILIZATION</b></td><td>기동 이후 최댓값이 한도에 도달한 이력</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>V$SESSION MACHINE · PROGRAM별 세션 수</b></td><td>어느 애플리케이션 서버가 접속을 많이 잡고 있는지 확인</td></tr></tbody></table></div></div>
+  </div>
+  <div class="act"><div><b>즉시 완화</b><span>유휴·누수 세션 정리, 원인 애플리케이션의 커넥션 풀 축소</span></div><div><b>근본 조치</b><span>커넥션 풀 최대값을 DB 한도 안에서 재산정, processes·sessions 상향(재기동 필요), 유휴 세션 프로파일(IDLE_TIME) 검토</span></div></div>
+  <p class="warn"><b>주의</b> processes는 정적 파라미터라 바꾸려면 재기동이 필요하다. 한도를 올리면 PGA와 OS 메모리 사용도 함께 늘어나므로 서버 메모리를 같이 확인한다.</p>
+</section>
+<section id="or10" class="scn or">
+  <h3><span class="sid">OR10</span>리두 로그 전환 대기 (Checkpoint not complete)<span class="lvl plus">보완형</span></h3>
+  <p class="scn-sum">리두 로그 그룹이 작거나 적어서 로그 전환이 잦고, 체크포인트가 끝나기 전에 다시 쓰려다 DML이 대기한다.</p>
+  <div class="scn-grid">
+    <div><h4>현장에서 생기는 상황</h4><ul><li>대량 적재 시간대에 커밋 응답이 들쭉날쭉해졌다.</li><li>알럿 로그에 'Checkpoint not complete'와 'Cannot allocate new log'가 반복됐다.</li></ul>
+      <div class="flow"><span>대량 DML로 리두 생성 급증</span><i>→</i><span>로그 전환이 수십 초 간격으로 발생</span><i>→</i><span>다음 그룹의 체크포인트 미완료 → 전환 대기</span></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>V$LOG_HISTORY 시간당 로그 전환 횟수</b></td><td>시간당 전환 횟수가 급증 (일반적으로 시간당 몇 회 수준이 적정)</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>log file switch (checkpoint incomplete) 대기</b></td><td>V$SYSTEM_EVENT·V$SESSION_EVENT에서 전환 대기 증가</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>log file sync 대기</b></td><td>커밋 시 LGWR 기록 완료를 기다리는 시간 증가</td></tr></tbody></table></div></div>
+  </div>
+  <div class="act"><div><b>즉시 완화</b><span>대량 작업 분산, 로그 그룹 추가(ALTER DATABASE ADD LOGFILE GROUP)</span></div><div><b>근본 조치</b><span>리두 로그 크기와 그룹 수를 피크 생성량 기준으로 재산정, 리두 파일을 빠른 디스크에 분리</span></div></div>
+  <p class="warn"><b>주의</b> 로그 크기를 바꿀 때는 새 크기의 그룹을 추가하고, 기존 그룹이 INACTIVE가 된 뒤 삭제한다. CURRENT·ACTIVE 그룹은 삭제할 수 없다.</p>
+</section>
+<section id="or11" class="scn or">
+  <h3><span class="sid">OR11</span>공유 풀 메모리 부족 (ORA-04031)<span class="lvl plus">보완형</span></h3>
+  <p class="scn-sum">공유 풀이 단편화되거나 부족해 SQL·PL/SQL 객체를 올릴 연속 메모리를 확보하지 못한다.</p>
+  <div class="scn-grid">
+    <div><h4>현장에서 생기는 상황</h4><ul><li>업무 시간 중 간헐적으로 ORA-04031이 발생하고 일부 프로시저 호출이 실패했다.</li><li>리터럴 SQL이 많은 환경에서 기동 후 며칠이 지나면 오류가 잦아졌다.</li></ul>
+      <div class="flow"><span>리터럴 SQL·대형 패키지 적재</span><i>→</i><span>공유 풀 단편화</span><i>→</i><span>연속 메모리 할당 실패 → ORA-04031</span></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir down" title="감소">↓</td><td><b>V$SGASTAT shared pool 'free memory'</b></td><td>공유 풀 여유 메모리 감소</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>V$SHARED_POOL_RESERVED REQUEST_FAILURES</b></td><td>예약 영역에서도 할당에 실패한 횟수 증가</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>V$SGA_RESIZE_OPS</b></td><td>자동 메모리 관리가 공유 풀을 늘리고 버퍼 캐시를 줄인 이력</td></tr></tbody></table></div></div>
+  </div>
+  <div class="act"><div><b>즉시 완화</b><span>오류 SQL·패키지 확인, 필요 시 공유 풀 크기 상향(동적 변경 가능 범위 내)</span></div><div><b>근본 조치</b><span>바인드 변수 적용으로 공유 풀 사용 감소, shared_pool_size 최솟값 지정, 자주 쓰는 대형 패키지 KEEP 검토</span></div></div>
+  <p class="warn"><b>주의</b> ALTER SYSTEM FLUSH SHARED_POOL은 당장은 오류를 줄이지만 모든 SQL이 다시 하드 파스되어 순간 부하가 크게 늘어난다. 운영 시간에는 신중히 사용한다.</p>
+</section>
+<section id="or12" class="scn or">
+  <h3><span class="sid">OR12</span>PGA 한도 초과 (ORA-04036)<span class="lvl plus">보완형</span></h3>
+  <p class="scn-sum">세션들이 사용하는 PGA 합계가 pga_aggregate_limit를 넘어, 가장 많이 쓰는 세션의 호출부터 강제로 중단된다.</p>
+  <div class="scn-grid">
+    <div><h4>현장에서 생기는 상황</h4><ul><li>대형 배치와 리포트가 겹친 시간에 일부 세션이 ORA-04036으로 끊겼다.</li><li>PL/SQL에서 대량 컬렉션을 BULK COLLECT로 한 번에 읽는 로직이 있었다.</li></ul>
+      <div class="flow"><span>대량 정렬·해시·컬렉션 사용</span><i>→</i><span>PGA 합계가 pga_aggregate_limit 도달</span><i>→</i><span>PGA를 가장 많이 쓰는 호출부터 중단</span></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>V$PGASTAT 'total PGA allocated'</b></td><td>인스턴스 전체 PGA 할당량이 한도에 근접</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>V$PROCESS PGA_USED_MEM · PGA_ALLOC_MEM</b></td><td>PGA를 가장 많이 쓰는 프로세스와 세션 특정</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>pga_aggregate_target vs pga_aggregate_limit</b></td><td>목표값과 강제 한도 사이 여유 확인</td></tr></tbody></table></div></div>
+  </div>
+  <div class="act"><div><b>즉시 완화</b><span>과다 사용 세션 확인 후 작업 분산</span></div><div><b>근본 조치</b><span>BULK COLLECT에 LIMIT 절 적용, 대형 정렬 SQL 개선, 서버 메모리 범위 안에서 pga_aggregate_limit 재산정</span></div></div>
+  <p class="warn"><b>주의</b> pga_aggregate_limit를 0으로 두면 강제 한도가 없어지지만, 그 대신 OS 메모리 부족으로 서버 전체가 위험해질 수 있다.</p>
+</section>
+<section id="or13" class="scn or">
+  <h3><span class="sid">OR13</span>인덱스 UNUSABLE (ORA-01502)<span class="lvl base">기본</span></h3>
+  <p class="scn-sum">파티션 작업이나 테이블 이동 후 인덱스가 사용 불가 상태가 되어 조회가 느려지거나 DML이 실패한다.</p>
+  <div class="scn-grid">
+    <div><h4>현장에서 생기는 상황</h4><ul><li>파티션 DROP·TRUNCATE 작업 다음 날부터 특정 화면이 전체 스캔으로 느려졌다.</li><li>고유 인덱스가 UNUSABLE이 되면서 해당 테이블 INSERT가 ORA-01502로 실패했다.</li></ul>
+      <div class="flow"><span>ALTER TABLE MOVE·파티션 유지보수</span><i>→</i><span>인덱스(또는 인덱스 파티션) UNUSABLE</span><i>→</i><span>옵티마이저가 인덱스 제외 → 전체 스캔, 고유 인덱스는 DML 실패</span></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir rel" title="관계·대조">↔</td><td><b>DBA_INDEXES STATUS = 'UNUSABLE'</b></td><td>사용 불가 상태의 인덱스 목록</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>DBA_IND_PARTITIONS STATUS</b></td><td>로컬 인덱스 파티션 단위 사용 불가 여부</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>해당 SQL의 BUFFER_GETS</b></td><td>인덱스 대신 전체 스캔으로 논리 읽기 급증</td></tr></tbody></table></div></div>
+  </div>
+  <div class="act"><div><b>즉시 완화</b><span>ALTER INDEX … REBUILD (파티션이면 REBUILD PARTITION), 가능하면 ONLINE 옵션 사용</span></div><div><b>근본 조치</b><span>파티션 작업에 UPDATE INDEXES 절 사용, 테이블 이동 작업 절차에 인덱스 재구성 단계 포함</span></div></div>
+  <p class="warn"><b>주의</b> skip_unusable_indexes 기본값(TRUE) 때문에 일반 인덱스는 오류 없이 조회만 느려져 알아차리기 어렵다. 고유 인덱스는 DML 자체가 실패한다.</p>
+</section>
+<section id="or14" class="scn or">
+  <h3><span class="sid">OR14</span>Data Guard 적용 지연<span class="lvl plus">보완형</span></h3>
+  <p class="scn-sum">프라이머리의 리두를 스탠바이로 보내거나 적용하는 속도가 생성 속도를 못 따라가 지연이 커진다.</p>
+  <div class="scn-grid">
+    <div><h4>현장에서 생기는 상황</h4><ul><li>스탠바이를 조회용으로 쓰는 리포트에 최신 데이터가 늦게 보인다는 문의가 들어왔다.</li><li>네트워크 점검 후 스탠바이에 아카이브 갭이 생겨 적용이 멈춰 있었다.</li></ul>
+      <div class="flow"><span>프라이머리 리두 생성 급증·네트워크 지연</span><i>→</i><span>전송(transport) 지연 또는 갭 발생</span><i>→</i><span>적용(apply) 지연 증가</span></div></div>
+    <div><h4>지표는 왜 움직이나</h4><div class="tbl"><table class="met"><tbody><tr><td class="dir up" title="증가">↑</td><td><b>V$DATAGUARD_STATS transport lag</b></td><td>프라이머리 리두가 스탠바이에 도착하기까지의 지연</td></tr><tr><td class="dir up" title="증가">↑</td><td><b>V$DATAGUARD_STATS apply lag</b></td><td>도착한 리두가 스탠바이에 적용되기까지의 지연</td></tr><tr><td class="dir rel" title="관계·대조">↔</td><td><b>V$ARCHIVE_GAP · V$DATAGUARD_PROCESS</b></td><td>누락된 로그 시퀀스와 전송·적용 프로세스 상태 확인</td></tr></tbody></table></div></div>
+  </div>
+  <div class="act"><div><b>즉시 완화</b><span>갭 로그 수동 전송·등록, 적용 프로세스 재시작(ALTER DATABASE RECOVER MANAGED STANDBY DATABASE)</span></div><div><b>근본 조치</b><span>네트워크 대역폭과 리두 생성량 비교, 스탠바이 리두 로그(SRL) 구성으로 실시간 적용, 스탠바이 I/O 성능 점검</span></div></div>
+  <p class="warn"><b>주의</b> 스탠바이를 조회에 쓰면서 동시에 리두를 적용하려면 Active Data Guard 라이선스가 필요하다. 갭이 있는 상태에서 프라이머리 아카이브를 지우면 스탠바이를 다시 만들어야 할 수 있다.</p>
+</section>
+
+  <p class="post-disclaimer">운영 참고용으로 정리한 글입니다. 지표는 별도 라이선스가 필요 없는 V$ 뷰와 딕셔너리 뷰 위주로 적었고, AWR·ASH(DBA_HIST_*, V$ACTIVE_SESSION_HISTORY)는 Diagnostics Pack 라이선스가 필요합니다. 기본 동작은 Oracle 버전과 환경(온프레미스, RDS)에 따라 다르므로, 운영에 적용할 때는 공식 문서로 확인하세요.</p>
+  <nav class="post-nav" aria-label="글 이동"><a href="./">← 블로그 목록</a><a href="../">포트폴리오 →</a></nav>
+</article>
+</main>
+<footer class="site-footer">
+  <div class="wrap"><span>© 임구병 · <a href="mailto:limsome89@naver.com">limsome89@naver.com</a></span><span>2026년 12월 업데이트</span></div>
+</footer>
+</body>
+</html>
