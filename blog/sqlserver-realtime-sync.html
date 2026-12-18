@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" sizes="32x32" href="../assets/img/icon-32.png?v=20261209-2">
+<link rel="icon" type="image/png" sizes="192x192" href="../assets/img/icon-192.png?v=20261209-2">
+<link rel="apple-touch-icon" href="../assets/img/icon-180.png?v=20261209-2">
+<title>SQL Server → 오픈소스 DB 이관을 위한 실시간 동기화 방법 | 임구병 블로그</title>
+<meta name="description" content="SQL Server에서 MySQL·PostgreSQL로 이관할 때 Debezium, AWS DMS, Change Tracking으로 변경분을 실시간 동기화하는 방법과 CDC·CT·복제 비교, DDL 운영 한계">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/site.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="../">임구병<small>DBA</small></a>
+    <nav class="site-nav" aria-label="주 메뉴">
+      <a href="../">포트폴리오</a>
+      <a href="./" aria-current="page">블로그</a>
+      <a href="https://ku891005.github.io/aws-price-board/">AWS 비용 추출</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+<article class="post">
+  <header class="post-header">
+    <ul class="tags"><li>SQL Server</li><li>CDC</li><li>Debezium</li><li>AWS DMS</li><li>Change Tracking</li></ul>
+    <h1>SQL Server → 오픈소스 DB 이관을 위한 실시간 동기화 방법</h1>
+    <p class="lead">SQL Server를 MySQL·PostgreSQL로 이관할 때 전환 직전까지 데이터를 실시간으로 맞춰 두는 방법을 정리합니다. Debezium, AWS DMS, Change Tracking + ETL 방식별로 SQL Server에서 준비할 것과 버전·에디션 조건, CDC·CT·복제 비교, DDL 변경의 운영상 한계를 다룹니다.</p>
+    <span class="post-meta"><time datetime="2026-12-18">2026.12.18</time></span>
+  </header>
+
+  <nav class="post-toc" aria-label="목차"><b>목차</b><ol><li><a href="#s1">들어가며</a></li><li><a href="#s2">Debezium</a></li><li><a href="#s3">AWS DMS</a></li><li><a href="#s4">Change Tracking + ETL</a></li><li><a href="#s5">SQL Server 관점 비교</a></li><li><a href="#s6">DDL 변경과 운영상의 한계</a></li><li><a href="#s7">정리</a></li></ol></nav>
+
+<section id="s1">
+  <h2>1. 들어가며</h2>
+  <p>SQL Server를 MySQL이나 PostgreSQL 같은 오픈소스 DB로 옮길 때, 데이터를 한 번 복사하고 끝내면 전환 시점까지 서비스를 멈춰야 합니다. 그래서 보통은 <b>전체 데이터를 먼저 적재한 뒤, 그 이후 변경분을 실시간으로 계속 따라가게 해 두고</b>, 짧은 전환 시간에 애플리케이션 연결만 바꾸는 방식을 씁니다.</p>
+  <p>이 변경분을 SQL Server에서 뽑아내는 방법은 크게 세 가지입니다.</p>
+  <div class="tbl"><table class="methods"><thead><tr><th>방법</th><th>SQL Server 쪽 준비</th><th>변경분을 옮기는 주체</th></tr></thead><tbody><tr><td>Debezium</td><td>CDC 활성화</td><td>Kafka Connect 소스 커넥터 → Kafka → 싱크 커넥터</td></tr><tr><td>AWS DMS</td><td>CDC 또는 복제(게시) 구성</td><td>DMS 복제 인스턴스</td></tr><tr><td>Change Tracking + ETL</td><td>Change Tracking 활성화</td><td>주기적으로 변경분을 조회하는 별도 ETL 도구</td></tr></tbody></table></div>
+  <p>아래에서 방법별로 SQL Server 쪽에 무엇이 필요한지 정리하고, 마지막에 세 기능(CDC, CT, 복제)을 SQL Server 관점에서 비교한 뒤 DDL 변경이 운영에 주는 한계를 다룹니다.</p>
+</section>
+
+<section id="s2">
+  <h2>2. Debezium <small>SQL Server CDC 필요</small></h2>
+  <p>Debezium SQL Server 커넥터는 SQL Server의 CDC(Change Data Capture)가 만든 변경 테이블을 읽어 Kafka로 이벤트를 보냅니다. 오픈소스 DB 쪽에는 JDBC 싱크 커넥터 등을 붙여 그 이벤트를 반영합니다.</p>
+  <div class="flow"><span>SQL Server 트랜잭션 로그</span><i>→</i><span>CDC 캡처 작업 → 변경 테이블</span><i>→</i><span>Debezium 소스 커넥터</span><i>→</i><span>Kafka</span><i>→</i><span>싱크 커넥터</span><i>→</i><span>MySQL / PostgreSQL</span></div>
+
+  <div class="note"><b>비동기 방식</b> — CDC는 DML이 커밋되는 순간 변경 테이블에 쓰지 않습니다. 사용자의 트랜잭션은 평소처럼 로그만 남기고 끝나고, 그 뒤 SQL Server Agent의 캡처 작업이 트랜잭션 로그를 읽어 변경 테이블에 따로 기록합니다. 그래서 DML 자체는 거의 느려지지 않지만, 커밋과 변경 테이블 기록 사이에 지연이 생기고, Agent가 멈추면 캡처도 멈춥니다.</div>
+
+  <h3>CDC를 켜기 위한 조건</h3>
+  <div class="tbl"><table class="cond"><thead><tr><th>항목</th><th>조건</th></tr></thead><tbody><tr><td>버전·에디션</td><td>Enterprise, Standard 모두 가능. 단, Standard는 SQL Server 2016 SP1 이상이어야 합니다(그 전에는 Enterprise 전용).</td></tr><tr><td>SQL Server Agent</td><td>반드시 실행 중이어야 합니다. CDC의 캡처 작업과 정리(cleanup) 작업이 Agent 작업으로 돕니다.</td></tr><tr><td>권한</td><td>DB 단위 활성화는 sysadmin, 테이블 단위 활성화는 db_owner</td></tr><tr><td>PK</td><td>필수는 아닙니다. 단, 순 변경(net changes) 조회 기능은 PK나 고유 인덱스가 있어야 합니다.</td></tr><tr><td>보존 기간</td><td>변경 테이블은 기본 3일 보존 후 정리 작업이 지웁니다. 커넥터가 그보다 오래 멈추면 변경분을 잃습니다.</td></tr></tbody></table></div>
+  <div class="code-block"><div class="code-head"><span class="lang">T-SQL</span></div><pre class="code"><code><span class="c1">-- 1) DB 단위 CDC 활성화 (sysadmin)</span>
+<span class="k">USE</span><span class="w"> </span><span class="n">SalesDB</span><span class="p">;</span>
+<span class="k">EXEC</span><span class="w"> </span><span class="n">sys</span><span class="p">.</span><span class="n">sp_cdc_enable_db</span><span class="p">;</span>
+
+<span class="c1">-- 2) 테이블 단위 CDC 활성화 (db_owner)</span>
+<span class="k">EXEC</span><span class="w"> </span><span class="n">sys</span><span class="p">.</span><span class="n">sp_cdc_enable_table</span>
+<span class="w">     </span><span class="nv">@source_schema</span><span class="w">        </span><span class="o">=</span><span class="w"> </span><span class="n">N</span><span class="s1">'dbo'</span><span class="p">,</span>
+<span class="w">     </span><span class="nv">@source_name</span><span class="w">          </span><span class="o">=</span><span class="w"> </span><span class="n">N</span><span class="s1">'Orders'</span><span class="p">,</span>
+<span class="w">     </span><span class="nv">@role_name</span><span class="w">            </span><span class="o">=</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">     </span><span class="nv">@supports_net_changes</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+
+<span class="c1">-- 3) 활성화 상태 확인</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">is_cdc_enabled</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">sys</span><span class="p">.</span><span class="n">databases</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'SalesDB'</span><span class="p">;</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">is_tracked_by_cdc</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">sys</span><span class="p">.</span><span class="n">tables</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">is_tracked_by_cdc</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span></code></pre></div>
+  <div class="note"><b>주의</b> — Debezium SQL Server 커넥터는 TRUNCATE 이벤트를 지원하지 않습니다. 또 오프셋을 주기적으로 기록하기 때문에 장애 뒤 재시작하면 같은 이벤트가 중복으로 올 수 있어, 싱크 쪽은 PK 기준 upsert로 구성하는 것이 안전합니다.</div>
+</section>
+
+<section id="s3">
+  <h2>3. AWS DMS <small>CDC 또는 복제(게시) 필요</small></h2>
+  <p>AWS DMS는 전체 적재(Full Load) 후 지속 복제(CDC)로 변경분을 따라갑니다. 지속 복제를 하려면 SQL Server 쪽에 <b>MS-Replication(트랜잭션 복제의 게시)</b> 또는 <b>MS-CDC</b> 중 하나가 준비돼 있어야 하고, 어느 쪽을 쓰는지는 원본 위치와 PK 유무로 갈립니다.</p>
+
+  <h3>지원 버전·에디션</h3>
+  <div class="tbl"><table class="cond"><thead><tr><th>원본</th><th>지원 버전</th><th>지속 복제(CDC) 가능 에디션</th></tr></thead><tbody><tr><td>온프레미스 · EC2</td><td>2012, 2014, 2016, 2017, 2019, 2022 (2008·2008 R2는 DMS 3.5.4)</td><td>Enterprise, Standard(2016 이상)</td></tr><tr><td>Amazon RDS for SQL Server</td><td>2016, 2017, 2019, 2022</td><td>Enterprise, Standard</td></tr></tbody></table></div>
+
+  <h3>온프레미스 · EC2 원본</h3>
+  <div class="tbl"><table class="cond"><thead><tr><th>구분</th><th>사용 방식</th><th>SQL Server 쪽 준비</th></tr></thead><tbody><tr><td>PK 있는 테이블</td><td>MS-Replication</td><td>배포자(distribution) 구성은 수동으로 먼저 해야 합니다. 그 뒤 DMS 계정이 sysadmin이면 DMS가 게시(publication)를 자동으로 만들고, 아니면 DB 게시 옵션을 직접 켭니다.</td></tr><tr><td>PK 없는 테이블</td><td>MS-CDC</td><td>DB와 테이블에 CDC를 켭니다. DMS 3.4.7부터는 추가 연결 속성 <code>SetUpMsCdcForTables=true</code>로 자동 설정할 수 있습니다.</td></tr><tr><td>공통</td><td>—</td><td>복구 모델 FULL(또는 BULK_LOGGED), 전체 백업이 한 번 이상 수행돼 있어야 합니다.</td></tr></tbody></table></div>
+  <div class="code-block"><div class="code-head"><span class="lang">T-SQL</span></div><pre class="code"><code><span class="c1">-- 배포자 구성 여부 확인 (distribution 열이 NULL이면 미구성 → SSMS의 [복제] &gt; [배포 구성])</span>
+<span class="k">EXEC</span><span class="w"> </span><span class="n">sp_get_distributor</span><span class="p">;</span>
+
+<span class="c1">-- DMS 계정이 sysadmin이 아닐 때: DB 게시 옵션 켜기</span>
+<span class="k">EXEC</span><span class="w"> </span><span class="n">sp_replicationdboption</span>
+<span class="w">     </span><span class="nv">@dbname</span><span class="w">  </span><span class="o">=</span><span class="w"> </span><span class="n">N</span><span class="s1">'SalesDB'</span><span class="p">,</span>
+<span class="w">     </span><span class="nv">@optname</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">N</span><span class="s1">'publish'</span><span class="p">,</span>
+<span class="w">     </span><span class="nv">@value</span><span class="w">   </span><span class="o">=</span><span class="w"> </span><span class="n">N</span><span class="s1">'true'</span><span class="p">;</span>
+
+<span class="c1">-- 복구 모델 확인</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">recovery_model_desc</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">sys</span><span class="p">.</span><span class="n">databases</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'SalesDB'</span><span class="p">;</span></code></pre></div>
+
+  <h3>Amazon RDS for SQL Server 원본</h3>
+  <p>RDS는 MS-Replication을 지원하지 않고 sysadmin도 주지 않기 때문에, PK 유무와 관계없이 <b>MS-CDC</b>만 씁니다. 마스터 사용자로 RDS 전용 프로시저를 실행해 켭니다.</p>
+  <div class="code-block"><div class="code-head"><span class="lang">T-SQL</span></div><pre class="code"><code><span class="k">EXEC</span><span class="w"> </span><span class="n">msdb</span><span class="p">.</span><span class="n">dbo</span><span class="p">.</span><span class="n">rds_cdc_enable_db</span><span class="w"> </span><span class="s1">'SalesDB'</span><span class="p">;</span>
+
+<span class="k">USE</span><span class="w"> </span><span class="n">SalesDB</span><span class="p">;</span>
+<span class="k">EXEC</span><span class="w"> </span><span class="n">sys</span><span class="p">.</span><span class="n">sp_cdc_enable_table</span>
+<span class="w">     </span><span class="nv">@source_schema</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">N</span><span class="s1">'dbo'</span><span class="p">,</span>
+<span class="w">     </span><span class="nv">@source_name</span><span class="w">   </span><span class="o">=</span><span class="w"> </span><span class="n">N</span><span class="s1">'Orders'</span><span class="p">,</span>
+<span class="w">     </span><span class="nv">@role_name</span><span class="w">     </span><span class="o">=</span><span class="w"> </span><span class="k">NULL</span><span class="p">;</span></code></pre></div>
+
+  <h3>SQL Server 원본의 주요 제약</h3>
+  <ul>
+    <li>TRUNCATE는 캡처하지 않습니다.</li>
+    <li>테이블·컬럼의 <code>sp_rename</code>을 지원하지 않습니다.</li>
+    <li>같은 트랜잭션 안에서 DDL과 DML을 함께 실행하면 지원하지 않습니다.</li>
+    <li>희소(sparse) 컬럼이 있는 테이블, 계산 컬럼의 변경, 임시(temporal) 테이블, 메모리 최적화 테이블, ADR이 켜진 DB 등은 지원하지 않습니다.</li>
+  </ul>
+</section>
+
+<section id="s4">
+  <h2>4. Change Tracking + ETL <small>별도 ETL 도구로 동기화</small></h2>
+  <p>Change Tracking(CT)은 "어떤 행이 바뀌었는지"만 기록합니다. 바뀐 값이나 중간 이력은 남기지 않으므로, ETL 도구가 주기적으로 변경된 PK 목록을 가져와 원본 테이블과 조인해 최신 값을 읽고, 타깃에 upsert·delete로 반영하는 방식입니다. 로그를 계속 읽는 방식이 아니라 <b>주기적 폴링</b>이라 지연은 수집 주기만큼 생깁니다(준실시간).</p>
+  <div class="note"><b>동기 방식</b> — CT는 INSERT·UPDATE·DELETE가 실행될 때 그 DML의 일부로 내부 변경 추적 테이블에도 함께 기록합니다. 별도 에이전트 없이 사용자 트랜잭션 안에서 처리되므로, 커밋되는 순간 변경 정보도 바로 조회할 수 있습니다. 대신 기록하는 만큼 DML마다 약간의 부하가 더해집니다.</div>
+  <div class="tbl"><table class="cond"><thead><tr><th>항목</th><th>조건</th></tr></thead><tbody><tr><td>버전·에디션</td><td>SQL Server 2008 이상, Enterprise·Standard 모두 가능</td></tr><tr><td>SQL Server Agent</td><td>필요 없음 (정리는 내부 스레드가 수행)</td></tr><tr><td>PK</td><td>필수 — 기록되는 정보가 PK 값뿐이라 PK 없는 테이블은 켤 수 없습니다.</td></tr><tr><td>기록 시점</td><td>변경이 일어난 같은 트랜잭션 안에서 기록 (DML의 일부로 동작)</td></tr><tr><td>보존 기간</td><td><code>CHANGE_RETENTION</code>으로 지정. ETL이 그보다 오래 멈추면 전체 재적재가 필요합니다.</td></tr><tr><td>권장 설정</td><td>일관된 결과를 위해 스냅숏 격리 수준(ALLOW_SNAPSHOT_ISOLATION) 사용 권장</td></tr></tbody></table></div>
+  <div class="code-block"><div class="code-head"><span class="lang">T-SQL</span></div><pre class="code"><code><span class="c1">-- 1) DB·테이블 단위 활성화</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="k">DATABASE</span><span class="w"> </span><span class="n">SalesDB</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">ALLOW_SNAPSHOT_ISOLATION</span><span class="w"> </span><span class="k">ON</span><span class="p">;</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="k">DATABASE</span><span class="w"> </span><span class="n">SalesDB</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">CHANGE_TRACKING</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="p">(</span><span class="n">CHANGE_RETENTION</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">2</span><span class="w"> </span><span class="n">DAYS</span><span class="p">,</span><span class="w"> </span><span class="n">AUTO_CLEANUP</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">ON</span><span class="p">);</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="nc">TABLE</span><span class="w"> </span><span class="n">dbo</span><span class="p">.</span><span class="n">Orders</span><span class="w"> </span><span class="n">ENABLE</span><span class="w"> </span><span class="n">CHANGE_TRACKING</span><span class="w"> </span><span class="k">WITH</span><span class="w"> </span><span class="p">(</span><span class="n">TRACK_COLUMNS_UPDATED</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">ON</span><span class="p">);</span>
+
+<span class="c1">-- 2) ETL이 매 주기 실행하는 조회</span>
+<span class="k">DECLARE</span><span class="w"> </span><span class="nv">@last_version</span><span class="w"> </span><span class="nc">BIGINT</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span><span class="w">   </span><span class="c1">-- 지난번에 저장해 둔 버전</span>
+<span class="k">SET</span><span class="w"> </span><span class="k">TRANSACTION</span><span class="w"> </span><span class="k">ISOLATION</span><span class="w"> </span><span class="k">LEVEL</span><span class="w"> </span><span class="n">SNAPSHOT</span><span class="p">;</span>
+<span class="k">BEGIN</span><span class="w"> </span><span class="k">TRAN</span><span class="p">;</span>
+<span class="w">    </span><span class="c1">-- 마지막 동기화 버전이 보존 기간 밖이면 전체 재적재</span>
+<span class="w">    </span><span class="k">IF</span><span class="w"> </span><span class="nv">@last_version</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">CHANGE_TRACKING_MIN_VALID_VERSION</span><span class="p">(</span><span class="nf">OBJECT_ID</span><span class="p">(</span><span class="s1">'dbo.Orders'</span><span class="p">))</span>
+<span class="w">        </span><span class="k">THROW</span><span class="w"> </span><span class="mi">50001</span><span class="p">,</span><span class="w"> </span><span class="s1">'Change Tracking 보존 기간 초과: 전체 재적재 필요'</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+
+<span class="w">    </span><span class="k">SELECT</span><span class="w"> </span><span class="n">ct</span><span class="p">.</span><span class="n">SYS_CHANGE_OPERATION</span><span class="p">,</span><span class="w">      </span><span class="c1">-- I / U / D</span>
+<span class="w">           </span><span class="n">ct</span><span class="p">.</span><span class="n">OrderID</span><span class="p">,</span>
+<span class="w">           </span><span class="n">o</span><span class="p">.</span><span class="o">*</span><span class="w">                           </span><span class="c1">-- D(삭제)는 원본에 행이 없어 NULL</span>
+<span class="w">    </span><span class="k">FROM</span><span class="w"> </span><span class="n">CHANGETABLE</span><span class="p">(</span><span class="n">CHANGES</span><span class="w"> </span><span class="n">dbo</span><span class="p">.</span><span class="n">Orders</span><span class="p">,</span><span class="w"> </span><span class="nv">@last_version</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">ct</span>
+<span class="w">    </span><span class="nf">LEFT</span><span class="w"> </span><span class="k">JOIN</span><span class="w"> </span><span class="n">dbo</span><span class="p">.</span><span class="n">Orders</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">o</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">OrderID</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">ct</span><span class="p">.</span><span class="n">OrderID</span><span class="p">;</span>
+
+<span class="w">    </span><span class="k">SELECT</span><span class="w"> </span><span class="n">CHANGE_TRACKING_CURRENT_VERSION</span><span class="p">()</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">next_version</span><span class="p">;</span><span class="w">   </span><span class="c1">-- 다음 주기에 쓸 버전 저장</span>
+<span class="k">COMMIT</span><span class="p">;</span></code></pre></div>
+  <div class="note"><b>특징</b> — Agent·배포자가 필요 없어 원본 부담이 가장 가볍습니다. 대신 중간 변경 이력은 남지 않고(같은 행을 여러 번 바꿔도 최종값만), 동기화 로직(버전 관리, upsert, 삭제 처리, 재적재)을 ETL 쪽에서 직접 만들어야 합니다.</div>
+</section>
+
+<section id="s5">
+  <h2>5. SQL Server 관점 비교 <small>CDC · CT · 트랜잭션 복제</small></h2>
+  <div class="tbl"><table class="cmp"><thead><tr><th>항목</th><th>CDC</th><th>Change Tracking</th><th>트랜잭션 복제</th></tr></thead><tbody><tr><td>에디션</td><td>Enterprise, Standard(2016 SP1+)</td><td>Enterprise, Standard</td><td>Enterprise, Standard</td></tr><tr><td>필요 구성 요소</td><td>SQL Server Agent (캡처·정리 작업)</td><td>없음</td><td>배포자(distribution DB), 로그 판독기·스냅숏 에이전트</td></tr><tr><td>기록 내용</td><td>변경된 행의 값 (UPDATE는 이전·이후 값)</td><td>바뀐 행의 PK와 작업 유형만</td><td>로그의 트랜잭션을 명령으로 전달</td></tr><tr><td>중간 이력</td><td>○</td><td>✕ (최종 상태만)</td><td>○</td></tr><tr><td>캡처 방식</td><td><b>비동기</b> — Agent 캡처 작업이 커밋 후 로그를 판독</td><td><b>동기</b> — DML과 같은 트랜잭션 안에서 기록</td><td><b>비동기</b> — 로그 판독기 에이전트가 커밋 후 로그를 판독</td></tr><tr><td>PK 필요</td><td>불필요 (순 변경 조회는 필요)</td><td>필수</td><td>필수</td></tr><tr><td>보존·정리</td><td>기본 3일 후 정리 작업이 삭제</td><td>CHANGE_RETENTION 설정값</td><td>배포 DB 보존 기간 설정</td></tr><tr><td>트랜잭션 로그 영향</td><td>캡처가 밀리면 로그가 잘리지 않고 커짐</td><td>없음</td><td>로그 판독기가 밀리면 로그가 잘리지 않고 커짐</td></tr><tr><td>원본 DDL 반영</td><td>새 컬럼은 무시, 삭제된 컬럼은 NULL — 캡처 인스턴스 재생성 필요</td><td>스키마 정보 없음 — ETL 매핑을 직접 수정</td><td>ALTER TABLE 등은 SQL Server 구독자에 기본 전파</td></tr><tr><td>이기종 이관 활용</td><td>Debezium, AWS DMS(PK 없는 테이블·RDS 원본)</td><td>직접 만든 ETL 폴링</td><td>AWS DMS(온프레미스·EC2의 PK 있는 테이블)</td></tr></tbody></table></div>
+  <h3>CT는 동기, CDC는 비동기</h3>
+  <p>두 기능의 가장 큰 구조적 차이는 <b>변경 정보를 언제, 누가 기록하느냐</b>입니다. CT는 DML 안에 포함돼 같은 트랜잭션에서 바로 기록되는 동기 방식이고, CDC는 커밋된 뒤 Agent 작업이 로그를 읽어 나중에 기록하는 비동기 방식입니다.</p>
+  <div class="tbl"><table class="sync"><thead><tr><th>구분</th><th>Change Tracking (동기)</th><th>CDC (비동기)</th></tr></thead><tbody><tr><td>기록 시점</td><td>DML과 같은 트랜잭션 안에서 즉시</td><td>커밋 이후, 캡처 작업이 로그를 읽을 때</td></tr><tr><td>기록 주체</td><td>사용자 트랜잭션 자체 (DML의 일부)</td><td>SQL Server Agent의 캡처 작업</td></tr><tr><td>DML 성능 영향</td><td>기록하는 만큼 DML마다 약간 증가</td><td>DML에는 거의 영향 없음 (로그 판독은 별도로 수행)</td></tr><tr><td>변경 정보 지연</td><td>없음 — 커밋 즉시 조회 가능</td><td>캡처 주기·부하만큼 지연</td></tr><tr><td>기록이 멈추는 경우</td><td>없음 (DML이 성공하면 항상 기록)</td><td>Agent나 캡처 작업이 멈추면 기록도 멈추고, 그동안 로그가 잘리지 않음</td></tr></tbody></table></div>
+
+  <div class="note"><b>참고</b> — CDC와 트랜잭션 복제가 같은 DB에 함께 있으면 로그 판독기 하나가 두 기능의 변경분을 함께 처리합니다. 둘 다 로그를 읽기 전까지 로그를 비우지 못하므로, 동기화가 멈추면 <code>log_reuse_wait_desc</code>가 REPLICATION으로 바뀌고 로그 파일이 계속 커집니다. 동기화 기간에는 로그 사용률과 지연을 함께 모니터링해야 합니다.</div>
+</section>
+
+<section id="s6">
+  <h2>6. DDL 변경과 운영상의 한계</h2>
+  <p>세 방법 모두 <b>원본의 DDL을 오픈소스 타깃에 자동으로, 빠짐없이 반영해 주지는 못합니다.</b> 동기화가 몇 주에서 몇 달 이어지는 이관 프로젝트에서는 그 사이 컬럼 추가 같은 배포가 거의 반드시 생기기 때문에, 이 부분이 실제 운영에서 가장 손이 많이 갑니다.</p>
+
+  <h3>방법별로 생기는 일</h3>
+  <div class="tbl"><table class="ddl"><thead><tr><th>방법</th><th>원본에 DDL이 실행되면</th><th>필요한 조치</th></tr></thead><tbody><tr><td>Debezium (CDC)</td><td>CDC 변경 테이블의 컬럼 구조는 활성화 시점에 고정됩니다. 새 컬럼은 캡처되지 않고, 삭제된 컬럼은 NULL로 채워집니다. NULL 허용 여부 변경도 새 캡처 인스턴스를 만들기 전까지 잘못 반영됩니다.</td><td>DDL 적용 후 새 캡처 인스턴스를 만들고(<code>sp_cdc_enable_table</code>), 커넥터가 넘어간 뒤 이전 인스턴스를 삭제합니다. 테이블당 캡처 인스턴스는 최대 2개라 한 번에 하나의 변경만 진행할 수 있고, 이 작업에는 높은 권한이 필요합니다.</td></tr><tr><td>AWS DMS</td><td>일부 DDL(컬럼 추가·삭제 등)은 작업 설정에 따라 반영되지만, SQL Server 원본에서는 <code>sp_rename</code>, <code>ALTER COLUMN … NOT NULL</code>·<code>SET DEFAULT</code>, DDL과 DML을 섞은 트랜잭션이 지원되지 않습니다.</td><td>반영되지 않은 DDL이 생기면 해당 테이블이 복제에서 일시 중단될 수 있습니다. 작업을 멈추고 타깃에 DDL을 직접 적용한 뒤 테이블을 다시 적재해야 합니다. DDL을 빠르게 연달아 실행하면 로그 해석이 꼬일 수 있다고 AWS도 안내합니다.</td></tr><tr><td>CT + ETL</td><td>CT는 스키마 정보를 기록하지 않아 DDL 자체를 알 수 없습니다. PK가 아닌 컬럼의 데이터 타입 변경은 변경으로 잡히지 않고, CT가 켜진 상태에서는 PK 제약을 삭제할 수 없습니다.</td><td>ETL의 컬럼 매핑과 타깃 테이블을 사람이 직접 고쳐야 합니다. 잊으면 ETL이 실패하거나, 새 컬럼 값이 조용히 빠진 채로 동기화됩니다.</td></tr></tbody></table></div>
+</section>
+
+<section id="s7">
+  <h2>7. 정리</h2>
+  <div class="tbl"><table class="sum"><thead><tr><th>상황</th><th>고려할 방법</th></tr></thead><tbody><tr><td>Standard·Enterprise이고 Kafka 기반 파이프라인을 운영할 수 있음</td><td>Debezium (CDC)</td></tr><tr><td>AWS로 이관하며 관리형 서비스를 쓰고 싶음</td><td>AWS DMS (온프레미스는 복제+CDC, RDS 원본은 CDC)</td></tr><tr><td>원본 부담을 최소화하고 준실시간이면 충분함</td><td>Change Tracking + ETL (준실시간)</td></tr></tbody></table></div>
+  <p>어떤 방법을 고르든 DDL은 자동으로 따라오지 않는다고 보고, 동기화 기간의 DDL 배포 절차와 검증 방법을 이관 계획에 함께 넣는 것이 안정적인 전환의 핵심입니다.</p>
+</section>
+
+  <p class="post-disclaimer">2026년 12월 기준 Microsoft·AWS·Debezium 공식 문서를 바탕으로 정리했습니다. 지원 버전과 제약은 제품 버전에 따라 바뀌므로, 실제 이관 설계 때는 사용하는 버전의 문서를 다시 확인하세요.</p>
+  <nav class="post-nav" aria-label="글 이동"><a href="./">← 블로그 목록</a><a href="../">포트폴리오 →</a></nav>
+</article>
+</main>
+<footer class="site-footer">
+  <div class="wrap"><span>© 임구병 · <a href="mailto:limsome89@naver.com">limsome89@naver.com</a></span><span>2026년 12월 업데이트</span></div>
+</footer>
+</body>
+</html>
