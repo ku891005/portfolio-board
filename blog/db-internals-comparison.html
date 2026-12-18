@@ -72,7 +72,7 @@
         <li>멀티테넌트(CDB 안에 여러 PDB). 스키마 = 사용자</li>
       </ul></div>
   </div>
-  <div class="note"><b>핵심 차이</b> — SQL Server는 OS 위에 자체 스케줄러(SQLOS)를 올려 스레드를 직접 관리하고, MySQL은 OS 스레드에 그대로 맡기며, Oracle은 역할별 프로세스로 나눕니다. 그래서 MySQL은 커넥션 수가 곧 스레드 수라 커넥션 관리가 특히 중요합니다(스레드 풀은 Enterprise·Percona·MariaDB에서 제공). MySQL·MariaDB의 최대 커넥션 수(<code>max_connections</code>)는 직접 운영하는 서버에서는 <code>my.cnf</code>에 서버 사양에 맞춰 정하고, AWS RDS에서는 파라미터 그룹에서 조정합니다. RDS 기본값은 인스턴스 메모리로 계산하는 수식(MySQL은 <code>{DBInstanceClassMemory/12582880}</code>)이라 인스턴스 타입을 바꾸면 함께 바뀌므로, 고정값으로 바꾸기보다 수식을 유지하는 편이 권장됩니다.</div>
+  <div class="note"><b>핵심 차이</b> — SQL Server는 OS 위에 자체 스케줄러(SQLOS)를 올려 스레드를 직접 관리하고, MySQL은 OS 스레드에 그대로 맡기며, Oracle은 역할별 프로세스로 나눕니다. 그래서 MySQL은 커넥션 수가 곧 스레드 수라 커넥션 관리가 특히 중요합니다(스레드 풀은 Enterprise·Percona·MariaDB에서 제공). MySQL·MariaDB의 최대 커넥션 수(<code>max_connections</code>)는 직접 운영하는 서버에서는 <code>my.cnf</code>에 서버 사양에 맞춰 정하고, Amazon RDS에서는 파라미터 그룹에서 조정합니다. RDS 기본값은 인스턴스 메모리로 계산하는 수식(MySQL은 <code>{DBInstanceClassMemory/12582880}</code>)이라 인스턴스 타입을 바꾸면 함께 바뀌므로, 고정값으로 바꾸기보다 수식을 유지하는 편이 권장됩니다.</div>
 </section>
 
 <!-- 3 -->
