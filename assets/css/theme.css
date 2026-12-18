@@ -1,0 +1,117 @@
+/* ===== 라이트 콘솔 테마 (D 스타일, 흰 바탕) ===== */
+:root, :root:not([data-x]) {
+  --bg: #FFFFFF; --surface: #FFFFFF; --ink: #16181B; --muted: #6B7078; --line: #E3E7EC;
+  --accent: #2F5D8C; --amber: #2F5D8C; --panel: #F4F6F9; --note: #F4F6F9;
+  --seg-a: #2F5D8C; --seg-b: #6E93BC;
+  --code-bg: #F4F6F9; --code-head: #EBEFF4;
+  --font: "NanumSquareRound", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #FFFFFF; --surface: #FFFFFF; --ink: #16181B; --muted: #6B7078; --line: #E3E7EC;
+    --accent: #2F5D8C; --amber: #2F5D8C; --note: #F4F6F9; --ms: #B4442C; --my: #1F6F8B; --or: #7A4FA0;
+    --seg-a: #2F5D8C; --seg-b: #6E93BC; --code-bg: #F4F6F9; --code-head: #EBEFF4; color-scheme: light; }
+}
+body { background: var(--bg); color: var(--ink); font-family: var(--font); letter-spacing: 0; line-height: 1.75; }
+h1, h2, h3, h4, b, strong, th { font-family: var(--font); }
+a { color: var(--accent); }
+
+/* 머리글 */
+.site-header { background: var(--bg); border-bottom: 1px solid var(--line); backdrop-filter: none; }
+.brand { color: var(--ink); font-weight: 700; }
+.brand small { font-family: var(--mono); color: var(--muted); font-weight: 400; }
+.site-nav a { color: var(--muted); border-radius: 0; padding: 6px 10px; }
+.site-nav a:hover { background: none; color: var(--ink); }
+.site-nav a[aria-current="page"] { color: var(--accent); font-weight: 600; background: none; }
+
+/* 날짜·태그·라벨: 모노 */
+.post-meta, .post-meta time { font-family: var(--mono); font-size: .8rem; color: var(--muted); letter-spacing: 0; }
+.tags { gap: 4px 12px; }
+.tags li { border: 0; border-radius: 0; padding: 0; font-family: var(--mono); font-size: .75rem; color: var(--muted); }
+.tags li::before { content: "#"; color: var(--amber); margin-right: 1px; }
+
+/* 글 목록: 카드 → 왼쪽 막대 */
+.post-cards { gap: 6px; }
+.post-card { background: none; border: 0; border-left: 2px solid var(--line); border-radius: 0; padding: 10px 0 10px 16px; }
+.post-card:hover { border-left-color: var(--amber); }
+.post-card:hover h3 { color: var(--accent); }
+.post-card h3 { font-weight: 700; font-size: 1.08rem; margin: 2px 0 4px; }
+.post-card p { font-size: .9rem; }
+.page-head h1 { font-weight: 800; letter-spacing: -0.03em; }
+
+/* 글 머리·목차 */
+.post-header { border-bottom: 1px solid var(--line); }
+.post-header h1 { font-weight: 800; letter-spacing: -0.03em; }
+.post-toc { background: none; border: 0; border-left: 2px solid var(--amber); border-radius: 0; padding: 4px 0 4px 16px; }
+.post-toc b { font-family: var(--mono); font-weight: 400; font-size: .78rem; }
+.post-toc a:hover { color: var(--accent); }
+.post section { border-top: 1px solid var(--line); }
+.post h2 { font-weight: 700; }
+.post h2 small { font-family: var(--mono); font-size: .75rem; }
+
+/* 표 */
+.post .tbl { border: 0; border-radius: 0; background: none; border-top: 1px solid var(--ink); }
+.post thead th { font-family: var(--mono); font-weight: 500; font-size: .78rem; color: var(--muted); border-bottom: 1px solid var(--line); }
+.post td:first-child, .post th:first-child { color: var(--ink); }
+
+/* 안내 상자 */
+.note { background: var(--panel); border-left: 2px solid var(--amber); border-radius: 0; }
+.note b { color: var(--accent); }
+
+/* 코드 */
+.post .code-block { border: 0; border-radius: 0; background: var(--code-bg); }
+.post .code-head { font-family: var(--mono); background: var(--code-head); }
+code { font-family: var(--mono); border-radius: 0; }
+
+/* 장애 시나리오 카드 */
+.post section.scn, .post section.scn:first-of-type,
+.post section.scn.pg, .post section.scn.ms, .post section.scn.or,
+.post section.scn.pg:first-of-type, .post section.scn.ms:first-of-type, .post section.scn.or:first-of-type {
+  background: var(--panel); border: 0; border-left: 2px solid var(--amber); border-radius: 0; }
+.post .scn .sid, .post .scn.pg .sid, .post .scn.ms .sid, .post .scn.or .sid { font-family: var(--mono); color: var(--accent); font-weight: 500; }
+.post .scn .lvl { border-radius: 0; font-family: var(--mono); font-weight: 400; }
+.post .scn .act > div { background: var(--bg); border-radius: 0; }
+.post .scn .flow span, .flow span { border-radius: 0; background: var(--bg); }
+.post .scn table.met { background: none; }
+.post .scn .warn b { color: var(--accent); }
+
+/* 카드형 블록(내부 구조 비교 등) */
+.card { border-radius: 0; border: 0; border-top: 2px solid var(--amber); background: var(--panel); }
+.card.ms { border-top-color: var(--ms); } .card.my { border-top-color: var(--my); } .card.or { border-top-color: var(--or); }
+.chip { border-radius: 0; font-family: var(--mono); }
+.arch, .arch-node, .arch-az { border-radius: 0; }
+.dl-card { border-radius: 0; border: 0; border-left: 2px solid var(--line); background: none; }
+.dl-card:hover { border-left-color: var(--amber); }
+.post details.sql { border-radius: 0; }
+
+/* 포트폴리오 메인 */
+.hero img { border-radius: 0; }
+.hero h1, h1 { letter-spacing: -0.03em; }
+.role { color: var(--accent); }
+.job-when span { font-family: var(--mono); font-weight: 500; font-size: .92rem; }
+.seg-bg { border-radius: 0; background: var(--line); top: 10px; bottom: 10px; }
+.year { font-family: var(--mono); }
+.tl-label small { font-family: var(--mono); }
+th { font-family: var(--mono); font-weight: 500; }
+table { background: none; }
+section > h2 small { font-family: var(--font); }
+.site-footer { border-top: 1px solid var(--line); font-family: var(--mono); font-size: .78rem; }
+.post .scn .lvl, .post .scn .lvl.base, .post .scn .lvl.plus, .post .scn .lvl.new {
+  border: 1px solid #CBD3DD; background: var(--bg); color: var(--muted); }
+
+/* 경력 타임라인: 오래된 회사일수록 옅게, 현재 회사는 가장 진하게 */
+.seg[href="#job-3view"]      { background: #BCCDE2; }
+.seg[href="#job-danal"]      { background: #A8BFDA; }
+.seg[href="#job-pearlabyss"] { background: #86A5CA; }
+.seg[href="#job-jobkorea"]   { background: #648ABA; }
+.seg[href="#job-ncsoft"]     { background: #4772A4; }
+.seg[href="#job-megazone"]   { background: #1F4E82; }
+.tl-label.left { border-left-width: 2px; }
+.tl-label[href="#job-3view"]      { border-left-color: #BCCDE2; }
+.tl-label[href="#job-danal"]      { border-left-color: #A8BFDA; }
+.tl-label[href="#job-pearlabyss"] { border-left-color: #86A5CA; }
+.tl-label[href="#job-jobkorea"]   { border-left-color: #648ABA; }
+.tl-label[href="#job-ncsoft"]     { border-left-color: #4772A4; }
+.tl-label[href="#job-megazone"]   { border-left-color: #1F4E82; }
+.seg:hover { filter: brightness(0.92); }
