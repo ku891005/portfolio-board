@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" sizes="32x32" href="../assets/img/icon-32.png?v=20261209-2">
+<link rel="icon" type="image/png" sizes="192x192" href="../assets/img/icon-192.png?v=20261209-2">
+<link rel="apple-touch-icon" href="../assets/img/icon-180.png?v=20261209-2">
+<title>SQL Server Always On 가용성 그룹(AG) 구성 가이드 | 임구병 블로그</title>
+<meta name="description" content="SQL Server 2019 두 노드로 Always On 가용성 그룹을 구성하는 절차. WSFC와 디스크 감시 쿼럼, 수동 시딩, SQLCMD 생성 스크립트, 리스너 IP 종속성, 읽기 전용 라우팅, 백업 우선순위">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/typeface-nanum-square-round@1.0.2/nanumsquareround.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="../assets/css/site.css">
+<link rel="stylesheet" href="../assets/css/theme.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="../">임구병<small>DBA</small></a>
+    <nav class="site-nav" aria-label="주 메뉴">
+      <a href="../">소개</a>
+      <a href="./" aria-current="page">블로그</a>
+      <a href="https://ku891005.github.io/aws-price-board/">AWS 비용 추출</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+<article class="post">
+  <header class="post-header">
+    <ul class="tags"><li>SQL Server</li><li>Always On</li><li>가용성 그룹</li><li>WSFC</li></ul>
+    <h1>SQL Server Always On 가용성 그룹(AG) 구성 가이드</h1>
+    <p class="lead">SQL Server 2019 Enterprise 두 노드로 Always On 가용성 그룹을 구성하는 절차를 정리합니다. 설치 설정부터 WSFC와 쿼럼, 백업 복원을 이용한 수동 시딩, SQLCMD 모드 생성 스크립트, 리스너·라우팅·백업 우선순위 같은 사후 작업까지 다룹니다.</p>
+    <span class="post-meta"><time datetime="2026-06-23">2026.06.23</time></span>
+  </header>
+
+  <nav class="post-toc" aria-label="목차"><b>목차</b><ol><li><a href="#s1">구성 개요</a></li><li><a href="#s2">사전 준비</a></li><li><a href="#s3">장애 조치 클러스터(WSFC) 구성</a></li><li><a href="#s4">AG 사전 작업</a></li><li><a href="#s5">가용성 그룹 생성</a></li><li><a href="#s6">사후 작업</a></li></ol></nav>
+
+<section id="s1">
+  <h2>1. 구성 개요</h2>
+  <p>SQL Server 2019 Enterprise 두 대로 Always On 가용성 그룹을 구성하는 절차입니다. 기존 서버의 DB를 새 서버 두 대로 옮기면서 AG를 함께 만드는 상황을 기준으로 합니다.</p>
+  <div class="tbl"><table class="ov"><thead><tr><th>항목</th><th>구성</th></tr></thead><tbody><tr><td>노드</td><td>2대 (<code>NODE1</code>, <code>NODE2</code>), 같은 도메인</td></tr><tr><td>클러스터</td><td>WSFC, 쿼럼은 디스크 감시(공유 디스크)</td></tr><tr><td>가용성 모드</td><td>동기 커밋(SYNCHRONOUS_COMMIT) + 자동 장애 조치</td></tr><tr><td>보조 복제본</td><td>읽기 가능(ALLOW_CONNECTIONS = ALL), 읽기 전용 라우팅 설정</td></tr><tr><td>데이터 초기화</td><td>수동 시딩(SEEDING_MODE = MANUAL). 백업을 미리 복원해 두고 전환 시점에 마지막 로그만 적용</td></tr><tr><td>리스너</td><td>1433 포트, 여러 서브넷 IP 추가</td></tr></tbody></table></div>
+</section>
+
+<section id="s2">
+  <h2>2. 사전 준비</h2>
+  <h3>SQL Server 설치와 설정</h3>
+  <p>두 노드는 버전, CU, 데이터 정렬, 서비스 계정, 파일 경로를 똑같이 맞춰야 합니다. 경로가 다르면 데이터 파일 추가 같은 작업이 보조 복제본에서 실패합니다.</p>
+  <div class="tbl"><table class="prep"><thead><tr><th>구분</th><th>설정</th></tr></thead><tbody><tr><td>설치</td><td>기본 인스턴스, 데이터 정렬 양쪽 동일, 최신 누적 업데이트(CU)까지 양쪽 같은 빌드로 적용</td></tr><tr><td>서비스 계정</td><td>양쪽 같은 도메인 계정. 엔드포인트 인증에도 이 계정을 사용</td></tr><tr><td>TempDB</td><td>빠른 로컬 디스크(NVMe 등)에 두고, 같은 크기의 데이터 파일 여러 개로 구성</td></tr><tr><td>메모리</td><td><code>max server memory</code>를 OS 여유분을 남기고 지정. 전용 서버면 min과 max를 같게 고정하기도 함</td></tr><tr><td>sp_configure</td><td><code>max degree of parallelism</code>, <code>backup compression default</code> = 1, <code>optimize for ad hoc workloads</code> = 1</td></tr><tr><td>추적 플래그</td><td>3226(성공한 백업 메시지를 오류 로그에 남기지 않음) 등 필요한 것만. 272, 9481처럼 데이터베이스 범위 구성(<code>IDENTITY_CACHE</code>, <code>LEGACY_CARDINALITY_ESTIMATION</code>)으로 대신할 수 있는 것은 그쪽으로 설정</td></tr><tr><td>기타</td><td>SQL Server 오류 로그 개수 늘리기, 에이전트 작업 기록 크기 늘리기, CEIP 서비스 중지</td></tr></tbody></table></div>
+
+  <div class="figs"><figure><img src="../assets/img/blog/ag/install-features.png" alt="기능 선택" loading="lazy"><figcaption>기능 선택</figcaption></figure><figure><img src="../assets/img/blog/ag/install-collation.png" alt="데이터 정렬" loading="lazy"><figcaption>데이터 정렬</figcaption></figure><figure><img src="../assets/img/blog/ag/install-datadir.png" alt="데이터 디렉터리" loading="lazy"><figcaption>데이터 디렉터리</figcaption></figure><figure><img src="../assets/img/blog/ag/install-tempdb.png" alt="TempDB 파일 구성" loading="lazy"><figcaption>TempDB 파일 구성</figcaption></figure><figure><img src="../assets/img/blog/ag/install-maxdop.png" alt="MAXDOP" loading="lazy"><figcaption>MAXDOP</figcaption></figure><figure><img src="../assets/img/blog/ag/install-memory.png" alt="최소·최대 서버 메모리" loading="lazy"><figcaption>최소·최대 서버 메모리</figcaption></figure><figure><img src="../assets/img/blog/ag/install-cu.png" alt="누적 업데이트(CU) 설치" loading="lazy"><figcaption>누적 업데이트(CU) 설치</figcaption></figure></div>
+
+  <h3>Windows 설정</h3>
+  <div class="tbl"><table class="prep"><thead><tr><th>항목</th><th>설정</th></tr></thead><tbody><tr><td>디스크</td><td>데이터·로그 볼륨의 할당 단위 크기 64KB</td></tr><tr><td>전원 관리</td><td>고성능</td></tr><tr><td>로컬 보안 정책</td><td>서비스 계정에 <b>메모리에 페이지 잠금</b>, <b>볼륨 유지 관리 작업 수행</b> 권한 부여</td></tr></tbody></table></div>
+  <div class="figs"><figure><img src="../assets/img/blog/ag/win-64kb.png" alt="fsutil fsinfo ntfsinfo로 할당 단위(클러스터 당 바이트) 64KB 확인" loading="lazy"><figcaption>fsutil fsinfo ntfsinfo로 할당 단위(클러스터 당 바이트) 64KB 확인</figcaption></figure><figure><img src="../assets/img/blog/ag/win-lockpages.png" alt="메모리에 페이지 잠금" loading="lazy"><figcaption>메모리에 페이지 잠금</figcaption></figure><figure><img src="../assets/img/blog/ag/win-volmaint.png" alt="볼륨 유지 관리 작업 수행" loading="lazy"><figcaption>볼륨 유지 관리 작업 수행</figcaption></figure></div>
+</section>
+
+<section id="s3">
+  <h2>3. 장애 조치 클러스터(WSFC) 구성</h2>
+  <ol>
+    <li><b>기능 추가</b> — 두 노드의 서버 관리자에서 "장애 조치(failover) 클러스터링" 기능을 추가합니다.</li>
+    <li><b>유효성 검사</b> — 장애 조치 클러스터 관리자에서 클러스터 만들기를 실행하고 두 노드 이름을 입력한 뒤 "모든 테스트 실행"으로 검사합니다. Remote Registry 서비스가 꺼져 있으면 검사가 실패하므로 미리 자동으로 바꿔 둡니다. 보고서에서 두 노드의 업데이트 수준 차이 같은 경고가 있는지 확인합니다.</li>
+    <li><b>클러스터 생성</b> — 이어서 실행되는 마법사에서 클러스터 이름과 IP를 입력해 클러스터를 만듭니다.</li>
+    <li><b>쿼럼 구성</b> — 공유 디스크를 클러스터에 추가한 뒤, 클러스터 속성 → 클러스터 쿼럼 설정 구성 → "고급 쿼럼 구성" → 투표 구성 "모든 노드" → "디스크 감시 구성"에서 공유 디스크를 선택합니다. 2노드 구성에서는 감시가 있어야 한 노드가 내려가도 클러스터가 유지됩니다.</li>
+    <li><b>장애 조치 실패 허용 횟수</b> — 클러스터 속성 → "코어 클러스터 리소스 그룹 관리" → 장애 조치 탭에서 "지정된 기간 내 최대 실패 수"를 기본값보다 늘립니다(예: 5). 짧은 시간에 장애 조치가 몇 번 반복되면 리소스가 실패 상태로 멈추는 것을 막기 위해서입니다.</li>
+  </ol>
+  <div class="figs"><figure><img src="../assets/img/blog/ag/wsfc-feature.png" alt="장애 조치(failover) 클러스터링 기능 추가" loading="lazy"><figcaption>장애 조치(failover) 클러스터링 기능 추가</figcaption></figure><figure><img src="../assets/img/blog/ag/wsfc-menu.png" alt="클러스터 만들기" loading="lazy"><figcaption>클러스터 만들기</figcaption></figure><figure><img src="../assets/img/blog/ag/wsfc-validate.png" alt="유효성 검사 경고: 검사를 실행하고 진행" loading="lazy"><figcaption>유효성 검사 경고: 검사를 실행하고 진행</figcaption></figure><figure><img src="../assets/img/blog/ag/wsfc-quorum-menu.png" alt="추가 작업 → 클러스터 쿼럼 설정 구성" loading="lazy"><figcaption>추가 작업 → 클러스터 쿼럼 설정 구성</figcaption></figure><figure><img src="../assets/img/blog/ag/wsfc-quorum-option.png" alt="고급 쿼럼 구성 선택" loading="lazy"><figcaption>고급 쿼럼 구성 선택</figcaption></figure><figure><img src="../assets/img/blog/ag/wsfc-core-failover.png" alt="코어 클러스터 리소스 그룹: 최대 실패 수" loading="lazy"><figcaption>코어 클러스터 리소스 그룹: 최대 실패 수</figcaption></figure></div>
+</section>
+
+<section id="s4">
+  <h2>4. AG 사전 작업</h2>
+  <h3>가용성 그룹 기능 켜기</h3>
+  <p>두 노드 모두 SQL Server 구성 관리자 → SQL Server 서비스 속성 → <b>Always On 고가용성</b> 탭에서 "Always On 가용성 그룹 사용"을 체크하고 서비스를 재시작합니다.</p>
+  <div class="figs"><figure><img src="../assets/img/blog/ag/ag-enable.png" alt="SQL Server 구성 관리자 → Always On 가용성 그룹 사용" loading="lazy"><figcaption>SQL Server 구성 관리자 → Always On 가용성 그룹 사용</figcaption></figure></div>
+
+  <h3>데이터 미리 복원 (수동 시딩)</h3>
+  <p>DB가 크면 AG를 만들 때 자동 시딩으로 복사하는 대신, 백업을 미리 두 노드에 복원해 두고 전환 시점에는 마지막 로그만 적용합니다. 서비스 중단 시간을 마지막 로그 백업·복원 시간으로 줄일 수 있습니다.</p>
+  <div class="code-block"><div class="code-head"><span class="lang">T-SQL</span></div><pre class="code"><code><span class="c1">-- [이관 전] 기존 서버의 전체 백업을 새 서버 두 대에 NORECOVERY로 복원</span>
+<span class="k">RESTORE</span><span class="w"> </span><span class="k">DATABASE</span><span class="w"> </span><span class="n">SalesDB</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="k">DISK</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">N</span><span class="s1">'\\backup\mig\SalesDB_full.bak'</span>
+<span class="k">WITH</span><span class="w"> </span><span class="n">NORECOVERY</span><span class="p">;</span>
+
+<span class="c1">-- 이후 변경분은 로그 백업으로 계속 따라감 (FULL 복구 모델 DB)</span>
+<span class="k">RESTORE</span><span class="w"> </span><span class="nf">LOG</span><span class="w"> </span><span class="n">SalesDB</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="k">DISK</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">N</span><span class="s1">'\\backup\mig\SalesDB_001.trn'</span>
+<span class="k">WITH</span><span class="w"> </span><span class="n">NORECOVERY</span><span class="p">;</span>
+
+<span class="c1">-- [전환 시점] 마지막 로그를 두 서버 모두에 NORECOVERY로 복원한 뒤,</span>
+<span class="c1">-- 주 복제본(NODE1)에서만 복구 완료</span>
+<span class="k">RESTORE</span><span class="w"> </span><span class="k">DATABASE</span><span class="w"> </span><span class="n">SalesDB</span><span class="w"> </span><span class="k">WITH</span><span class="w"> </span><span class="n">RECOVERY</span><span class="p">;</span></code></pre></div>
+
+  <h3>SIMPLE 복구 모델 DB 처리</h3>
+  <p>AG에 넣는 DB는 <b>FULL 복구 모델</b>이어야 합니다. 기존 서버에서 SIMPLE이던 DB는 로그 백업이 없으니 전환 시점에 차등 백업으로 맞춘 뒤, 주 복제본에서 FULL로 바꾸고 차등·로그 백업을 다시 받아 보조 복제본에 복원합니다.</p>
+  <div class="code-block"><div class="code-head"><span class="lang">T-SQL</span></div><pre class="code"><code><span class="c1">-- NODE1: SIMPLE이던 DB를 FULL로 바꾸고 로그 체인을 새로 시작</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="k">DATABASE</span><span class="w"> </span><span class="n">LogDB</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">RECOVERY</span><span class="w"> </span><span class="k">FULL</span><span class="p">;</span>
+<span class="k">BACKUP</span><span class="w"> </span><span class="k">DATABASE</span><span class="w"> </span><span class="n">LogDB</span><span class="w"> </span><span class="k">TO</span><span class="w"> </span><span class="k">DISK</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">N</span><span class="s1">'\\backup\mig\LogDB.diff'</span><span class="w"> </span><span class="k">WITH</span><span class="w"> </span><span class="n">COMPRESSION</span><span class="p">,</span><span class="w"> </span><span class="n">DIFFERENTIAL</span><span class="p">;</span>
+<span class="k">BACKUP</span><span class="w"> </span><span class="nf">LOG</span><span class="w">      </span><span class="n">LogDB</span><span class="w"> </span><span class="k">TO</span><span class="w"> </span><span class="k">DISK</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">N</span><span class="s1">'\\backup\mig\LogDB.trn'</span><span class="w">  </span><span class="k">WITH</span><span class="w"> </span><span class="n">COMPRESSION</span><span class="p">;</span>
+
+<span class="c1">-- NODE2: 차등, 로그 순서로 NORECOVERY 복원</span>
+<span class="k">RESTORE</span><span class="w"> </span><span class="k">DATABASE</span><span class="w"> </span><span class="n">LogDB</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="k">DISK</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">N</span><span class="s1">'\\backup\mig\LogDB.diff'</span><span class="w"> </span><span class="k">WITH</span><span class="w"> </span><span class="n">NORECOVERY</span><span class="p">;</span>
+<span class="k">RESTORE</span><span class="w"> </span><span class="nf">LOG</span><span class="w">      </span><span class="n">LogDB</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="k">DISK</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">N</span><span class="s1">'\\backup\mig\LogDB.trn'</span><span class="w">  </span><span class="k">WITH</span><span class="w"> </span><span class="n">NORECOVERY</span><span class="p">;</span></code></pre></div>
+</section>
+
+<section id="s5">
+  <h2>5. 가용성 그룹 생성</h2>
+  <p>마법사로도 만들 수 있지만, 스크립트로 만들면 설정이 그대로 기록에 남고 재구성할 때도 같은 값을 쓸 수 있습니다.</p>
+  <div class="code-block"><div class="code-head"><span class="lang">T-SQL (SQLCMD 모드)</span></div><pre class="code"><code><span class="c1">-- SSMS에서 [쿼리] → [SQLCMD 모드]를 켜고, 두 노드에 모두 sysadmin인 계정으로 실행</span>
+
+<span class="c1">-- 1) 두 노드에 미러링 엔드포인트 생성</span>
+<span class="err">:</span><span class="k">Connect</span><span class="w"> </span><span class="n">NODE1</span>
+<span class="k">USE</span><span class="w"> </span><span class="o">[</span><span class="n">master</span><span class="o">]</span><span class="p">;</span>
+<span class="k">GO</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="n">ENDPOINT</span><span class="w"> </span><span class="o">[</span><span class="n">Hadr_endpoint</span><span class="o">]</span>
+<span class="w">    </span><span class="k">AS</span><span class="w"> </span><span class="n">TCP</span><span class="w"> </span><span class="p">(</span><span class="n">LISTENER_PORT</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">5022</span><span class="p">)</span>
+<span class="w">    </span><span class="k">FOR</span><span class="w"> </span><span class="n">DATA_MIRRORING</span><span class="w"> </span><span class="p">(</span><span class="k">ROLE</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">ALL</span><span class="p">,</span><span class="w"> </span><span class="n">ENCRYPTION</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">REQUIRED</span><span class="w"> </span><span class="n">ALGORITHM</span><span class="w"> </span><span class="n">AES</span><span class="p">);</span>
+<span class="k">GO</span>
+<span class="k">IF</span><span class="w"> </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="k">state</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">sys</span><span class="p">.</span><span class="n">endpoints</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">N</span><span class="s1">'Hadr_endpoint'</span><span class="p">)</span><span class="w"> </span><span class="o">&lt;&gt;</span><span class="w"> </span><span class="mi">0</span>
+<span class="w">    </span><span class="k">ALTER</span><span class="w"> </span><span class="n">ENDPOINT</span><span class="w"> </span><span class="o">[</span><span class="n">Hadr_endpoint</span><span class="o">]</span><span class="w"> </span><span class="k">STATE</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">STARTED</span><span class="p">;</span>
+<span class="k">GO</span>
+<span class="k">GRANT</span><span class="w"> </span><span class="k">CONNECT</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="nl">ENDPOINT</span><span class="p">:</span><span class="err">:</span><span class="o">[</span><span class="n">Hadr_endpoint</span><span class="o">]</span><span class="w"> </span><span class="k">TO</span><span class="w"> </span><span class="o">[</span><span class="n">DOMAIN\sqlsvc</span><span class="o">]</span><span class="p">;</span>
+<span class="k">GO</span>
+<span class="c1">-- AlwaysOn_health 확장 이벤트 세션 자동 시작</span>
+<span class="k">IF</span><span class="w"> </span><span class="ow">EXISTS</span><span class="w"> </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">sys</span><span class="p">.</span><span class="n">server_event_sessions</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'AlwaysOn_health'</span><span class="p">)</span>
+<span class="w">    </span><span class="k">ALTER</span><span class="w"> </span><span class="n">EVENT</span><span class="w"> </span><span class="k">SESSION</span><span class="w"> </span><span class="o">[</span><span class="n">AlwaysOn_health</span><span class="o">]</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">SERVER</span><span class="w"> </span><span class="k">WITH</span><span class="w"> </span><span class="p">(</span><span class="n">STARTUP_STATE</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">ON</span><span class="p">);</span>
+<span class="k">IF</span><span class="w"> </span><span class="ow">NOT</span><span class="w"> </span><span class="ow">EXISTS</span><span class="w"> </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">sys</span><span class="p">.</span><span class="n">dm_xe_sessions</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'AlwaysOn_health'</span><span class="p">)</span>
+<span class="w">    </span><span class="k">ALTER</span><span class="w"> </span><span class="n">EVENT</span><span class="w"> </span><span class="k">SESSION</span><span class="w"> </span><span class="o">[</span><span class="n">AlwaysOn_health</span><span class="o">]</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">SERVER</span><span class="w"> </span><span class="k">STATE</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">START</span><span class="p">;</span>
+<span class="k">GO</span>
+
+<span class="err">:</span><span class="k">Connect</span><span class="w"> </span><span class="n">NODE2</span>
+<span class="c1">-- NODE1과 같은 엔드포인트·이벤트 세션 스크립트를 반복 실행</span>
+
+<span class="c1">-- 2) 주 복제본에서 가용성 그룹 생성</span>
+<span class="err">:</span><span class="k">Connect</span><span class="w"> </span><span class="n">NODE1</span>
+<span class="k">USE</span><span class="w"> </span><span class="o">[</span><span class="n">master</span><span class="o">]</span><span class="p">;</span>
+<span class="k">GO</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="n">AVAILABILITY</span><span class="w"> </span><span class="k">GROUP</span><span class="w"> </span><span class="o">[</span><span class="n">AG1</span><span class="o">]</span>
+<span class="k">WITH</span><span class="w"> </span><span class="p">(</span><span class="n">AUTOMATED_BACKUP_PREFERENCE</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">SECONDARY</span><span class="p">,</span>
+<span class="w">      </span><span class="n">DB_FAILOVER</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">ON</span><span class="p">,</span>
+<span class="w">      </span><span class="n">DTC_SUPPORT</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">PER_DB</span><span class="p">,</span>
+<span class="w">      </span><span class="n">REQUIRED_SYNCHRONIZED_SECONDARIES_TO_COMMIT</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span>
+<span class="k">FOR</span><span class="w"> </span><span class="k">DATABASE</span><span class="w"> </span><span class="o">[</span><span class="n">SalesDB</span><span class="o">]</span><span class="p">,</span><span class="w"> </span><span class="o">[</span><span class="n">LogDB</span><span class="o">]</span>
+<span class="n">REPLICA</span><span class="w"> </span><span class="k">ON</span>
+<span class="w">  </span><span class="n">N</span><span class="s1">'NODE1'</span><span class="w"> </span><span class="k">WITH</span><span class="w"> </span><span class="p">(</span>
+<span class="w">      </span><span class="n">ENDPOINT_URL</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">N</span><span class="s1">'TCP://node1.contoso.local:5022'</span><span class="p">,</span>
+<span class="w">      </span><span class="n">FAILOVER_MODE</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">AUTOMATIC</span><span class="p">,</span>
+<span class="w">      </span><span class="n">AVAILABILITY_MODE</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">SYNCHRONOUS_COMMIT</span><span class="p">,</span>
+<span class="w">      </span><span class="n">BACKUP_PRIORITY</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">50</span><span class="p">,</span>
+<span class="w">      </span><span class="n">SEEDING_MODE</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">MANUAL</span><span class="p">,</span>
+<span class="w">      </span><span class="n">PRIMARY_ROLE</span><span class="w"> </span><span class="p">(</span><span class="n">READ_ONLY_ROUTING_LIST</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">N</span><span class="s1">'NODE2'</span><span class="p">,</span><span class="w"> </span><span class="n">N</span><span class="s1">'NODE1'</span><span class="p">)),</span>
+<span class="w">      </span><span class="n">SECONDARY_ROLE</span><span class="w"> </span><span class="p">(</span><span class="n">READ_ONLY_ROUTING_URL</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">N</span><span class="s1">'TCP://node1.contoso.local:1433'</span><span class="p">,</span><span class="w"> </span><span class="n">ALLOW_CONNECTIONS</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">ALL</span><span class="p">)),</span>
+<span class="w">  </span><span class="n">N</span><span class="s1">'NODE2'</span><span class="w"> </span><span class="k">WITH</span><span class="w"> </span><span class="p">(</span>
+<span class="w">      </span><span class="n">ENDPOINT_URL</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">N</span><span class="s1">'TCP://node2.contoso.local:5022'</span><span class="p">,</span>
+<span class="w">      </span><span class="n">FAILOVER_MODE</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">AUTOMATIC</span><span class="p">,</span>
+<span class="w">      </span><span class="n">AVAILABILITY_MODE</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">SYNCHRONOUS_COMMIT</span><span class="p">,</span>
+<span class="w">      </span><span class="n">BACKUP_PRIORITY</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">50</span><span class="p">,</span>
+<span class="w">      </span><span class="n">SEEDING_MODE</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">MANUAL</span><span class="p">,</span>
+<span class="w">      </span><span class="n">PRIMARY_ROLE</span><span class="w"> </span><span class="p">(</span><span class="n">READ_ONLY_ROUTING_LIST</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">N</span><span class="s1">'NODE1'</span><span class="p">,</span><span class="w"> </span><span class="n">N</span><span class="s1">'NODE2'</span><span class="p">)),</span>
+<span class="w">      </span><span class="n">SECONDARY_ROLE</span><span class="w"> </span><span class="p">(</span><span class="n">READ_ONLY_ROUTING_URL</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">N</span><span class="s1">'TCP://node2.contoso.local:1433'</span><span class="p">,</span><span class="w"> </span><span class="n">ALLOW_CONNECTIONS</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">ALL</span><span class="p">));</span>
+<span class="k">GO</span>
+
+<span class="c1">-- 3) 보조 복제본 참가 및 DB 연결</span>
+<span class="err">:</span><span class="k">Connect</span><span class="w"> </span><span class="n">NODE2</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="n">AVAILABILITY</span><span class="w"> </span><span class="k">GROUP</span><span class="w"> </span><span class="o">[</span><span class="n">AG1</span><span class="o">]</span><span class="w"> </span><span class="k">JOIN</span><span class="p">;</span>
+<span class="k">GO</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="k">DATABASE</span><span class="w"> </span><span class="o">[</span><span class="n">SalesDB</span><span class="o">]</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">HADR</span><span class="w"> </span><span class="n">AVAILABILITY</span><span class="w"> </span><span class="k">GROUP</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">[</span><span class="n">AG1</span><span class="o">]</span><span class="p">;</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="k">DATABASE</span><span class="w"> </span><span class="o">[</span><span class="n">LogDB</span><span class="o">]</span><span class="w">   </span><span class="k">SET</span><span class="w"> </span><span class="n">HADR</span><span class="w"> </span><span class="n">AVAILABILITY</span><span class="w"> </span><span class="k">GROUP</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">[</span><span class="n">AG1</span><span class="o">]</span><span class="p">;</span>
+<span class="k">GO</span>
+
+<span class="c1">-- 4) 리스너 생성</span>
+<span class="err">:</span><span class="k">Connect</span><span class="w"> </span><span class="n">NODE1</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="n">AVAILABILITY</span><span class="w"> </span><span class="k">GROUP</span><span class="w"> </span><span class="o">[</span><span class="n">AG1</span><span class="o">]</span>
+<span class="k">ADD</span><span class="w"> </span><span class="n">LISTENER</span><span class="w"> </span><span class="n">N</span><span class="s1">'AG1-LSNR'</span><span class="w"> </span><span class="p">(</span><span class="k">WITH</span><span class="w"> </span><span class="n">IP</span><span class="w"> </span><span class="p">((</span><span class="n">N</span><span class="s1">'10.0.1.100'</span><span class="p">,</span><span class="w"> </span><span class="n">N</span><span class="s1">'255.255.255.0'</span><span class="p">)),</span><span class="w"> </span><span class="n">PORT</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1433</span><span class="p">);</span>
+<span class="k">GO</span></code></pre></div>
+  <div class="tbl"><table class="opt"><thead><tr><th>옵션</th><th>값</th><th>의미</th></tr></thead><tbody><tr><td>엔드포인트</td><td><code>Hadr_endpoint</code>, TCP 5022, AES 암호화</td><td>복제본 간 로그 전송 통로. 인증은 서비스 계정(Windows 인증)</td></tr><tr><td><code>DB_FAILOVER</code></td><td>ON</td><td>인스턴스뿐 아니라 DB가 오프라인·손상 상태가 되어도 장애 조치 (데이터베이스 수준 상태 검색)</td></tr><tr><td><code>DTC_SUPPORT</code></td><td>PER_DB</td><td>DB별 분산 트랜잭션 지원</td></tr><tr><td><code>AVAILABILITY_MODE</code></td><td>SYNCHRONOUS_COMMIT</td><td>보조 복제본에 로그가 기록된 뒤 커밋 완료. 자동 장애 조치의 전제 조건</td></tr><tr><td><code>SEEDING_MODE</code></td><td>MANUAL</td><td>4장에서 미리 복원한 DB를 그대로 사용</td></tr><tr><td><code>ALLOW_CONNECTIONS</code></td><td>ALL</td><td>보조 복제본을 읽기용으로 사용</td></tr><tr><td><code>READ_ONLY_ROUTING_LIST</code></td><td>상대 노드 → 자기 자신</td><td>읽기 요청을 보조 복제본으로 먼저 보내고, 보조가 없으면 주 복제본이 처리</td></tr></tbody></table></div>
+  <div class="figs"><figure><img src="../assets/img/blog/ag/ag-options.png" alt="마법사로 만들 때의 같은 옵션: 데이터베이스 수준 상태 검색, 데이터베이스당 DTC 지원" loading="lazy"><figcaption>마법사로 만들 때의 같은 옵션: 데이터베이스 수준 상태 검색, 데이터베이스당 DTC 지원</figcaption></figure></div>
+</section>
+
+<section id="s6">
+  <h2>6. 사후 작업</h2>
+
+  <h3>AG 리소스 장애 조치 실패 허용 횟수</h3>
+  <p>장애 조치 클러스터 관리자에서 가용성 그룹 역할의 속성 → 장애 조치 탭에서 "지정된 기간 내 최대 실패 수"를 늘립니다(예: 5). 3장의 코어 클러스터 리소스와 같은 이유입니다.</p>
+  <div class="figs"><figure><img src="../assets/img/blog/ag/ag-role-failover.png" alt="가용성 그룹 역할 속성 → 장애 조치 탭" loading="lazy"><figcaption>가용성 그룹 역할 속성 → 장애 조치 탭</figcaption></figure></div>
+
+  <h3>리스너 IP 추가와 종속성</h3>
+  <div class="code-block"><div class="code-head"><span class="lang">T-SQL</span></div><pre class="code"><code><span class="c1">-- 리스너에 다른 서브넷 IP 추가</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="n">AVAILABILITY</span><span class="w"> </span><span class="k">GROUP</span><span class="w"> </span><span class="o">[</span><span class="n">AG1</span><span class="o">]</span>
+<span class="k">MODIFY</span><span class="w"> </span><span class="n">LISTENER</span><span class="w"> </span><span class="n">N</span><span class="s1">'AG1-LSNR'</span><span class="w"> </span><span class="p">(</span><span class="k">ADD</span><span class="w"> </span><span class="n">IP</span><span class="w"> </span><span class="p">(</span><span class="n">N</span><span class="s1">'10.0.2.100'</span><span class="p">,</span><span class="w"> </span><span class="n">N</span><span class="s1">'255.255.255.0'</span><span class="p">));</span>
+<span class="k">GO</span></code></pre></div>
+  <p>리스너 IP가 여러 개면 기본값은 <b>OR 종속성</b>이라, 모든 IP에 장애가 나야 리스너가 실패로 판단되어 장애 조치가 일어납니다. 주로 쓰는 서브넷 하나만 끊겨도 장애 조치가 되어야 한다면, 장애 조치 클러스터 관리자에서 리스너 네트워크 이름 리소스의 <b>종속성</b> 탭을 다음처럼 바꿉니다.</p>
+  <div class="flow"><span>주 서브넷 IP</span><i>AND</i><span>(나머지 IP 1 OR 나머지 IP 2 OR …)</span></div>
+  <p>이렇게 하면 주 서브넷 IP에 장애가 나거나, 나머지 IP가 모두 장애일 때 장애 조치됩니다.</p>
+
+  <h3>읽기 전용 라우팅</h3>
+  <p>라우팅 목록은 생성 스크립트에 이미 들어 있습니다. 서버의 도메인 이름이 바뀌는 경우처럼 라우팅 주소만 고쳐야 할 때는 복제본별로 수정합니다. 애플리케이션은 리스너에 <code>ApplicationIntent=ReadOnly</code>로 접속해야 보조 복제본으로 라우팅됩니다.</p>
+  <div class="code-block"><div class="code-head"><span class="lang">T-SQL</span></div><pre class="code"><code><span class="c1">-- 읽기 전용 라우팅 주소 변경 (예: 도메인 변경 시)</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="n">AVAILABILITY</span><span class="w"> </span><span class="k">GROUP</span><span class="w"> </span><span class="o">[</span><span class="n">AG1</span><span class="o">]</span>
+<span class="k">MODIFY</span><span class="w"> </span><span class="n">REPLICA</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">N</span><span class="s1">'NODE1'</span>
+<span class="k">WITH</span><span class="w"> </span><span class="p">(</span><span class="n">SECONDARY_ROLE</span><span class="w"> </span><span class="p">(</span><span class="n">READ_ONLY_ROUTING_URL</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">N</span><span class="s1">'TCP://node1.contoso.com:1433'</span><span class="p">));</span>
+<span class="k">GO</span></code></pre></div>
+
+  <h3>백업 우선순위</h3>
+  <p>생성 시에는 <code>AUTOMATED_BACKUP_PREFERENCE = SECONDARY</code>로 두었지만, 보조 복제본에서는 COPY_ONLY 전체 백업과 로그 백업만 가능하고 <b>차등 백업은 할 수 없습니다.</b> 전체·차등 백업을 유지 관리 계획으로 받는다면 백업 우선순위를 주 복제본(PRIMARY)으로 바꿉니다.</p>
+  <div class="figs"><figure><img src="../assets/img/blog/ag/ag-backup-pref.png" alt="가용성 그룹 속성 → 백업 기본 설정: 주 복제본" loading="lazy"><figcaption>가용성 그룹 속성 → 백업 기본 설정: 주 복제본</figcaption></figure></div>
+
+  <h3>주 복제본 확인</h3>
+  <p>에이전트 작업은 두 노드에 똑같이 만들어 두고, 작업 첫 단계에서 지금 노드가 주 복제본인지 확인해 주 복제본에서만 실행되게 합니다.</p>
+  <div class="code-block"><div class="code-head"><span class="lang">T-SQL</span></div><pre class="code"><code><span class="c1">-- 에이전트 작업 첫 단계: 주 복제본이 아니면 아무것도 하지 않고 종료</span>
+<span class="k">IF</span><span class="w"> </span><span class="n">sys</span><span class="p">.</span><span class="n">fn_hadr_is_primary_replica</span><span class="p">(</span><span class="n">N</span><span class="s1">'SalesDB'</span><span class="p">)</span><span class="w"> </span><span class="o">&lt;&gt;</span><span class="w"> </span><span class="mi">1</span>
+<span class="w">    </span><span class="k">RETURN</span><span class="p">;</span>
+<span class="c1">-- 이하 실제 작업</span></code></pre></div>
+</section>
+
+  <nav class="post-nav" aria-label="글 이동"><a href="./">← 블로그 목록</a><a href="../">소개 →</a></nav>
+</article>
+</main>
+<footer class="site-footer">
+  <div class="wrap"><span>© 임구병 · <a href="mailto:limsome89@naver.com">limsome89@naver.com</a></span><span>2026년 12월 업데이트</span></div>
+</footer>
+</body>
+</html>
