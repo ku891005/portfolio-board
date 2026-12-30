@@ -253,3 +253,37 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 .post table.chk4 td:nth-child(2) { width: 30%; }
 .post table.chk4 td:nth-child(3) { width: 32%; }
 .post table.chk4 td:nth-child(4) { width: 26%; }
+
+/* cloudwatch-cpu-metrics */
+.post table.mx { min-width: 900px; font-size: .86rem; }
+.post table.mx td, .post table.mx th { padding: 9px 8px; }
+.post table.mx td:first-child { width: 15%; color: var(--ink); }
+.post table.mx td:nth-child(n+2):nth-child(-n+5), .post table.mx th:nth-child(n+2):nth-child(-n+5) { text-align: center; white-space: nowrap; }
+.post table.mx td:nth-child(6) { width: 34%; }
+.post .up2 { color: #B4442C; font-weight: 700; }
+.post .up { color: #C9762B; font-weight: 700; }
+.post .flat { color: var(--muted); }
+.post .low { color: var(--accent); font-weight: 700; }
+.post table.sum { min-width: 0; }
+.post table.grp, .post table.lk { min-width: 600px; }
+.post table.met5 td:first-child { width: 22%; color: var(--ink); }
+.post table.wt { min-width: 900px; }
+.post table.wt td:first-child { width: 13%; color: var(--ink); }
+.post table.wt td:nth-child(2) { width: 23%; }
+.post table.lk td:first-child { width: 18%; }
+.post table.lk td:nth-child(2), .post table.lk td:nth-child(3) { width: 41%; }
+.post table.sum td:first-child { width: 42%; color: var(--ink); }
+.post table.calc { min-width: 760px; font-size: .88rem; }
+.post table.calc td:first-child { width: 12%; color: var(--ink); }
+.post table.calc td:nth-child(n+2), .post table.calc th:nth-child(n+2) { text-align: center; }
+.post table.calc td:nth-child(n+5) { color: var(--ink); font-weight: 600; }
+.post table.met5 td:nth-child(2) { width: 25%; }
+.post table.met5 td:nth-child(4) { width: 19%; }
+.post table.hw { min-width: 620px; font-size: .88rem; }
+.post table.hw td:first-child { width: 14%; color: var(--ink); }
+.post table.hw td:nth-child(n+2), .post table.hw th:nth-child(n+2) { text-align: center; }
+.post table.hw b.half { color: #B4442C; }
+.post p.src { font-size: .8rem; color: var(--muted); margin-top: 6px; }
+.post table.fix { min-width: 700px; }
+.post table.fix td:first-child { width: 24%; color: var(--ink); }
+.post table.fix td:nth-child(2) { width: 32%; }
