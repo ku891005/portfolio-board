@@ -215,7 +215,11 @@ tr.grp td { border-top: 2px solid var(--line); }
 /* 블로그 목록의 최신 글 3개를 불러와 카드를 갱신합니다. 실패하면 위의 기본 카드가 그대로 보입니다. */
 fetch('blog/', {cache: 'no-cache'}).then(r => r.ok ? r.text() : Promise.reject()).then(html => {
   const doc = new DOMParser().parseFromString(html, 'text/html');
-  const cards = [...doc.querySelectorAll('.blog-list .post-card')].slice(0, 3);
+  const seen = new Set();
+  const cards = [...doc.querySelectorAll('.blog-list .post-card')]
+    .filter(c => !seen.has(c.getAttribute('href')) && seen.add(c.getAttribute('href')))
+    .sort((a, b) => (b.querySelector('time')?.getAttribute('datetime') || '').localeCompare(a.querySelector('time')?.getAttribute('datetime') || ''))
+    .slice(0, 3);
   if (!cards.length) return;
   const box = document.getElementById('recent-posts');
   box.replaceChildren(...cards.map(c => { c.setAttribute('href', 'blog/' + c.getAttribute('href')); return document.importNode(c, true); }));
